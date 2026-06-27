@@ -1,0 +1,293 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block page_title %}{{ title }}{% endblock %}
+{% block nav_assessments %}active{% endblock %}
+{% block content %}
+<form method="post" id="assessment-form">
+    {% csrf_token %}
+
+    {% if not editing %}
+    <div class="draft-bar" id="draft-bar" style="display:none;">
+        <span><i class="bi bi-clock-history"></i> توجد مسودة محفوظة لم تُرسل بعد.</span>
+        <span style="display:flex;gap:8px;">
+            <button type="button" id="draft-restore">استعادة المسودة</button>
+            <button type="button" id="draft-discard">تجاهل</button>
+        </span>
+    </div>
+    {% endif %}
+
+    <div class="card" style="margin-bottom:20px;">
+        <div class="card-header"><h2><i class="bi bi-person-vcard" style="color:var(--primary);margin-left:8px;"></i>بيانات التقييم</h2></div>
+        <div class="card-body">
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="{{ form.beneficiary.id_for_label }}">المستفيد <span style="color:var(--danger);">*</span></label>
+                    {{ form.beneficiary }}{{ form.beneficiary.errors }}
+                </div>
+                <div class="form-group">
+                    <label for="{{ form.date.id_for_label }}">التاريخ <span style="color:var(--danger);">*</span></label>
+                    {{ form.date }}{{ form.date.errors }}
+                </div>
+            </div>
+            <div class="form-group">
+                <label for="id_notes">ملاحظات عامة</label>
+                {{ form.notes }}
+            </div>
+            <p class="form-hint"><i class="bi bi-info-circle"></i> أدخل تقييم نشاطك مع الحالة العامة للمستفيد في جلستك. يُجمَّع تقييم كل المسؤولين تلقائياً في مؤشر اليوم.</p>
+        </div>
+    </div>
+
+    {% if not activities and not clinics %}
+    <div class="card" style="margin-bottom:20px;"><div class="card-body">
+        <p style="color:var(--gray-500);text-align:center;padding:20px;">لا توجد أنشطة أو عيادات ضمن صلاحياتك. راجع مدير النظام لتعيين نشاطك.</p>
+    </div></div>
+    {% endif %}
+
+    {% regroup activities by center as center_activities %}
+    {% for group in center_activities %}
+    <div class="card" style="margin-bottom:20px;">
+        <div class="accordion-header" onclick="var body=this.nextElementSibling;body.classList.toggle('open');var icon=this.querySelector('.accordion-icon');icon.classList.toggle('bi-chevron-down');icon.classList.toggle('bi-chevron-up');">
+            <span><i class="bi bi-building" style="color:var(--primary);margin-left:8px;"></i><strong>{{ group.grouper.name }}</strong> - الأنشطة ({{ group.list|length }})</span>
+            <i class="bi bi-chevron-up accordion-icon"></i>
+        </div>
+        <div class="accordion-body open">
+            {% for activity in group.list %}
+            {% with act_pk=activity.pk|stringformat:"s" %}
+            <div class="entry-block">
+                <h4 class="entry-title">{{ activity.name }}</h4>
+
+                {% if general_fields %}
+                <div class="entry-sub">الحالة العامة للمستفيد في هذه الجلسة</div>
+                <div class="form-grid">
+                    {% for field in general_fields %}
+                    <div class="form-group">
+                        <label>{{ field.name }}{% if field.is_required %} <span style="color:var(--danger);">*</span>{% endif %}</label>
+                        {% with field_name="activity_"|add:act_pk|add:"___g_"|add:field.field_key %}
+                        {% include "assessments/_field_input.html" with name=field_name field=field %}
+                        {% endwith %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                {% if activity.fields.all %}
+                <div class="entry-sub">تقييم النشاط</div>
+                <div class="form-grid">
+                    {% for field in activity.fields.all %}
+                    <div class="form-group">
+                        <label>{{ field.name }}{% if field.is_required %} <span style="color:var(--danger);">*</span>{% endif %}</label>
+                        {% with field_name="activity_"|add:act_pk|add:"_"|add:field.field_key %}
+                        {% include "assessments/_field_input.html" with name=field_name field=field %}
+                        {% endwith %}
+                    </div>
+                    {% endfor %}
+                </div>
+                {% endif %}
+
+                <div class="form-group">
+                    <label>ملاحظات</label>
+                    <textarea name="activity_{{ activity.pk }}_notes" class="form-input" rows="1"></textarea>
+                </div>
+            </div>
+            {% endwith %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+
+    {% regroup clinics by center as center_clinics %}
+    {% for group in center_clinics %}
+    <div class="card" style="margin-bottom:20px;">
+        <div class="accordion-header" onclick="var body=this.nextElementSibling;body.classList.toggle('open');var icon=this.querySelector('.accordion-icon');icon.classList.toggle('bi-chevron-down');icon.classList.toggle('bi-chevron-up');">
+            <span><i class="bi bi-hospital" style="color:var(--success);margin-left:8px;"></i><strong>{{ group.grouper.name }}</strong> - العيادات ({{ group.list|length }})</span>
+            <i class="bi bi-chevron-up accordion-icon"></i>
+        </div>
+        <div class="accordion-body open">
+            {% for clinic in group.list %}
+            {% with cli_pk=clinic.pk|stringformat:"s" %}
+            <div class="entry-block">
+                <h4 class="entry-title">{{ clinic.name }}</h4>
+                <div class="form-grid">
+                    {% for field in clinic.fields.all %}
+                    <div class="form-group">
+                        <label>{{ field.name }}{% if field.unit %} ({{ field.unit }}){% endif %}{% if field.is_required %} <span style="color:var(--danger);">*</span>{% endif %}</label>
+                        {% with field_name="clinic_"|add:cli_pk|add:"_"|add:field.field_key %}
+                        {% include "assessments/_field_input.html" with name=field_name field=field %}
+                        {% endwith %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <div class="form-group">
+                    <label>ملاحظات</label>
+                    <textarea name="clinic_{{ clinic.pk }}_notes" class="form-input" rows="1"></textarea>
+                </div>
+            </div>
+            {% endwith %}
+            {% endfor %}
+        </div>
+    </div>
+    {% endfor %}
+
+    <!-- مساحة فارغة لمنع تداخل شريط الحفظ مع آخر البطاقة -->
+    <div style="height:16px;"></div>
+</form>
+
+<!-- شريط الحفظ الثابت -->
+<div class="sticky-submit-bar">
+    <span class="sticky-hint"><i class="bi bi-info-circle"></i> يُحسَب مؤشر التأهيل تلقائياً بعد الحفظ</span>
+    <div style="display:flex;gap:10px;">
+        <a href="{% url 'assessments:list' %}" class="btn btn-outline">إلغاء</a>
+        <button type="submit" form="assessment-form" class="btn btn-primary" style="padding:10px 28px;">
+            <i class="bi bi-check-lg"></i> حفظ التقييم وحساب المؤشر
+        </button>
+    </div>
+</div>
+
+{% if editing %}
+<script id="existing-activity-data" type="application/json">{{ existing_activity_data|safe }}</script>
+<script id="existing-clinic-data" type="application/json">{{ existing_clinic_data|safe }}</script>
+<script>
+(function() {
+    function setVal(name, value) {
+        var el = document.querySelector('[name="' + name + '"]');
+        if (!el) return;
+        el.value = value;
+    }
+    function populate(jsonId, prefix) {
+        var node = document.getElementById(jsonId);
+        if (!node) return;
+        var data;
+        try { data = JSON.parse(node.textContent); } catch (e) { return; }
+        Object.keys(data).forEach(function(pk) {
+            var fields = data[pk];
+            Object.keys(fields).forEach(function(key) {
+                if (key === "__notes__") {
+                    setVal(prefix + "_" + pk + "_notes", fields[key]);
+                } else {
+                    setVal(prefix + "_" + pk + "_" + key, fields[key]);
+                }
+            });
+        });
+    }
+    populate("existing-activity-data", "activity");
+    populate("existing-clinic-data", "clinic");
+})();
+</script>
+{% endif %}
+
+<!-- دقائق التأخير: يعمل بعد populate لقراءة القيم المعبّأة -->
+<script>
+(function() {
+    var existingData = {};
+    var dataNode = document.getElementById('existing-activity-data');
+    if (dataNode) {
+        try { existingData = JSON.parse(dataNode.textContent); } catch(e) {}
+    }
+
+    document.querySelectorAll('select[name*="___g_"]').forEach(function(sel) {
+        var hasLateOption = Array.from(sel.options).some(function(o) {
+            return o.value.indexOf('متأخر') !== -1;
+        });
+        if (!hasLateOption) return;
+
+        var lateInputName = sel.name.replace(/___g_.+$/, '___g_late_minutes');
+        var lateRow = document.createElement('div');
+        lateRow.className = 'form-group';
+        lateRow.style.display = 'none';
+        lateRow.style.marginTop = '8px';
+        lateRow.innerHTML = '<label style="font-size:.85rem;color:var(--gray-600);">دقائق التأخير</label>'
+            + '<input type="number" name="' + lateInputName + '" class="form-input" min="1" max="180" placeholder="عدد الدقائق">';
+        sel.closest('.form-group').insertAdjacentElement('afterend', lateRow);
+
+        var pkMatch = sel.name.match(/^activity_(\d+)___g_/);
+        if (pkMatch && existingData[pkMatch[1]]) {
+            var lateVal = existingData[pkMatch[1]]['__g_late_minutes'];
+            if (lateVal) lateRow.querySelector('input').value = lateVal;
+        }
+
+        function update() {
+            var isLate = sel.value.indexOf('متأخر') !== -1;
+            lateRow.style.display = isLate ? '' : 'none';
+            if (!isLate) lateRow.querySelector('input').value = '';
+        }
+        sel.addEventListener('change', update);
+        update();
+    });
+})();
+</script>
+
+{% if not editing %}
+<script>
+// حفظ تلقائي للمسودة في المتصفح (localStorage) لحماية الإدخال من الفقد
+(function() {
+    var form = document.getElementById('assessment-form');
+    var bar = document.getElementById('draft-bar');
+    if (!form || !bar) return;
+    var KEY = 'rehab_draft_{{ request.user.username }}_v1';
+
+    function collect() {
+        var data = {};
+        form.querySelectorAll('input[name], select[name], textarea[name]').forEach(function(el) {
+            if (el.name === 'csrfmiddlewaretoken') return;
+            if (el.type === 'checkbox' || el.type === 'radio') {
+                if (el.checked) data[el.name] = el.value;
+            } else if (el.value) {
+                data[el.name] = el.value;
+            }
+        });
+        return data;
+    }
+
+    function save() {
+        try {
+            var data = collect();
+            if (Object.keys(data).length > 0) {
+                localStorage.setItem(KEY, JSON.stringify({ t: Date.now(), data: data }));
+            }
+        } catch (e) {}
+    }
+
+    function restore(data) {
+        Object.keys(data).forEach(function(name) {
+            var el = form.querySelector('[name="' + CSS.escape(name) + '"]');
+            if (!el) return;
+            el.value = data[name];
+            el.dispatchEvent(new Event('change'));
+        });
+    }
+
+    // أظهر شريط الاستعادة إن وُجدت مسودة سابقة
+    var raw = null;
+    try { raw = localStorage.getItem(KEY); } catch (e) {}
+    if (raw) {
+        try {
+            var saved = JSON.parse(raw);
+            if (saved && saved.data && Object.keys(saved.data).length > 0) {
+                bar.style.display = 'flex';
+                document.getElementById('draft-restore').addEventListener('click', function() {
+                    restore(saved.data);
+                    bar.style.display = 'none';
+                });
+                document.getElementById('draft-discard').addEventListener('click', function() {
+                    try { localStorage.removeItem(KEY); } catch (e) {}
+                    bar.style.display = 'none';
+                });
+            }
+        } catch (e) {}
+    }
+
+    // احفظ المسودة عند كل تعديل (مع تأخير بسيط)
+    var timer = null;
+    form.addEventListener('input', function() {
+        clearTimeout(timer);
+        timer = setTimeout(save, 600);
+    });
+
+    // عند الإرسال الناجح: امسح المسودة
+    form.addEventListener('submit', function() {
+        try { localStorage.removeItem(KEY); } catch (e) {}
+    });
+})();
+</script>
+{% endif %}
+{% endblock %}

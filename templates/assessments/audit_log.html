@@ -1,0 +1,98 @@
+{% extends "base.html" %}
+{% block title %}سجل التدقيق{% endblock %}
+{% block page_title %}سجل التدقيق — التقييمات{% endblock %}
+{% block nav_audit_log %}active{% endblock %}
+{% block content %}
+
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-body">
+        <form method="get" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
+            <div class="form-group" style="margin:0;flex:1;min-width:160px;">
+                <label>اسم المستفيد</label>
+                <input type="text" name="q" value="{{ q }}" placeholder="بحث..." class="form-input">
+            </div>
+            <div class="form-group" style="margin:0;">
+                <label>الإجراء</label>
+                <select name="action" class="form-select">
+                    <option value="">الكل</option>
+                    <option value="created" {% if action_filter == "created" %}selected{% endif %}>أُنشئ</option>
+                    <option value="edited" {% if action_filter == "edited" %}selected{% endif %}>عُدِّل</option>
+                    <option value="deleted" {% if action_filter == "deleted" %}selected{% endif %}>حُذف</option>
+                </select>
+            </div>
+            <button type="submit" class="btn btn-primary" style="margin-bottom:16px;"><i class="bi bi-funnel"></i> فلترة</button>
+            {% if q or action_filter %}
+            <a href="{% url 'assessments:audit_log' %}" class="btn btn-outline" style="margin-bottom:16px;">مسح</a>
+            {% endif %}
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <h2>سجل التدقيق</h2>
+        <span style="font-size:0.85rem;color:var(--gray-500);">{{ page_obj.paginator.count }} سجل</span>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr>
+                    <th>التاريخ والوقت</th>
+                    <th>المستفيد</th>
+                    <th>تاريخ التقييم</th>
+                    <th>الإجراء</th>
+                    <th>بواسطة</th>
+                    <th>تفاصيل</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for entry in page_obj %}
+            <tr>
+                <td style="white-space:nowrap;font-size:0.83rem;color:var(--gray-500);">{{ entry.timestamp|date:"Y/m/d H:i" }}</td>
+                <td><strong>{{ entry.beneficiary_name }}</strong></td>
+                <td>{{ entry.assessment_date|date:"Y/m/d" }}</td>
+                <td>
+                    {% if entry.action == "created" %}<span class="badge badge-success">أُنشئ</span>
+                    {% elif entry.action == "edited" %}<span class="badge badge-warning">عُدِّل</span>
+                    {% else %}<span class="badge badge-danger">حُذف</span>{% endif %}
+                </td>
+                <td>{{ entry.performed_by.full_name|default:"—" }}</td>
+                <td style="font-size:0.82rem;color:var(--gray-600);">{{ entry.detail|default:"—" }}</td>
+                <td>
+                    {% if entry.assessment_id %}
+                    <a href="{% url 'assessments:detail' entry.assessment_id %}" class="btn btn-outline btn-sm"><i class="bi bi-eye"></i></a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="7" style="text-align:center;padding:32px;color:var(--gray-400);">لا توجد سجلات</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+    {% if page_obj.paginator.num_pages > 1 %}
+    <div style="padding:16px 20px;display:flex;align-items:center;justify-content:space-between;border-top:1px solid var(--gray-200);">
+        <div style="font-size:0.85rem;color:var(--gray-500);">
+            عرض {{ page_obj.start_index }}–{{ page_obj.end_index }} من أصل {{ page_obj.paginator.count }}
+        </div>
+        <div class="pagination">
+            {% if page_obj.has_previous %}
+            <a href="?page={{ page_obj.previous_page_number }}&q={{ q }}&action={{ action_filter }}">&raquo;</a>
+            {% endif %}
+            {% for p in page_obj.paginator.page_range %}
+            {% if p == page_obj.number %}
+            <span class="current">{{ p }}</span>
+            {% elif p >= page_obj.number|add:"-2" and p <= page_obj.number|add:"2" %}
+            <a href="?page={{ p }}&q={{ q }}&action={{ action_filter }}">{{ p }}</a>
+            {% endif %}
+            {% endfor %}
+            {% if page_obj.has_next %}
+            <a href="?page={{ page_obj.next_page_number }}&q={{ q }}&action={{ action_filter }}">&laquo;</a>
+            {% endif %}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

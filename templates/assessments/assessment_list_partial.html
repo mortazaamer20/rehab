@@ -1,0 +1,90 @@
+{% load perm_tags %}
+<div class="table-container">
+    <table>
+        <thead>
+            <tr>
+                <th>التاريخ</th>
+                <th>المستفيد</th>
+                <th>الحضور</th>
+                <th>التفاعل</th>
+                <th>المزاج</th>
+                <th>المؤشر</th>
+                <th>الحالة</th>
+                <th>المقيّم</th>
+                <th>إجراءات</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for a in assessments %}
+            <tr>
+                <td>{{ a.date|date:"Y/m/d" }}</td>
+                <td><strong>{{ a.beneficiary.full_name }}</strong></td>
+                <td>{{ a.get_attendance_display }}</td>
+                <td>{{ a.interaction_level }}/5</td>
+                <td>{{ a.get_mood_display }}</td>
+                <td>
+                    {% if a.rehab_index %}
+                    <strong>{{ a.rehab_index.total_score }}%</strong>
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if a.rehab_index %}
+                    {% if a.rehab_index.status == "progressing" %}<span class="badge badge-success">تقدّم</span>
+                    {% elif a.rehab_index.status == "stable" %}<span class="badge badge-warning">ثابت</span>
+                    {% else %}<span class="badge badge-danger">تراجع</span>{% endif %}
+                    {% endif %}
+                </td>
+                <td>{{ a.assessed_by.full_name|default:"—" }}</td>
+                <td style="display:flex;gap:4px;">
+                    <a href="{% url 'assessments:detail' a.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-eye"></i></a>
+                    {% if user|can_edit:"assessments" %}
+                    <a href="{% url 'assessments:edit' a.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-pencil"></i></a>
+                    {% endif %}
+                </td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="9" style="text-align:center;color:var(--gray-500);padding:40px;">لا توجد تقييمات</td></tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% if page_obj.paginator.num_pages > 1 %}
+<div class="pagination-info">
+    عرض {{ page_obj.start_index }}–{{ page_obj.end_index }} من أصل {{ page_obj.paginator.count }} تقييم
+</div>
+<div class="pagination">
+    {% if page_obj.has_previous %}
+    <a href="?q={{ q }}&date={{ date_filter }}&page=1"
+       hx-get="?q={{ q }}&date={{ date_filter }}&page=1"
+       hx-target="#assessment-table" hx-push-url="true" title="الأولى">
+        <i class="bi bi-chevron-double-right"></i>
+    </a>
+    <a href="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.previous_page_number }}"
+       hx-get="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.previous_page_number }}"
+       hx-target="#assessment-table" hx-push-url="true">
+        <i class="bi bi-chevron-right"></i> السابق
+    </a>
+    {% endif %}
+    {% for num in page_obj.paginator.page_range %}
+    {% if page_obj.number == num %}
+    <span class="current">{{ num }}</span>
+    {% elif num >= page_obj.number|add:"-2" and num <= page_obj.number|add:"2" %}
+    <a href="?q={{ q }}&date={{ date_filter }}&page={{ num }}"
+       hx-get="?q={{ q }}&date={{ date_filter }}&page={{ num }}"
+       hx-target="#assessment-table" hx-push-url="true">{{ num }}</a>
+    {% endif %}
+    {% endfor %}
+    {% if page_obj.has_next %}
+    <a href="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.next_page_number }}"
+       hx-get="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.next_page_number }}"
+       hx-target="#assessment-table" hx-push-url="true">
+        التالي <i class="bi bi-chevron-left"></i>
+    </a>
+    <a href="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.paginator.num_pages }}"
+       hx-get="?q={{ q }}&date={{ date_filter }}&page={{ page_obj.paginator.num_pages }}"
+       hx-target="#assessment-table" hx-push-url="true" title="الأخيرة">
+        <i class="bi bi-chevron-double-left"></i>
+    </a>
+    {% endif %}
+</div>
+{% endif %}

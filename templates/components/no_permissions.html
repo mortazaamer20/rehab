@@ -1,0 +1,35 @@
+{% load static %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>لا توجد صلاحيات — مجمع التأهيل</title>
+    <link rel="stylesheet" href="{% static 'fonts/tajawal/tajawal.css' %}">
+    <link rel="stylesheet" href="{% static 'fonts/bootstrap-icons/bootstrap-icons.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    <style>
+        body { display:flex; align-items:center; justify-content:center; min-height:100vh; background:var(--gray-100); }
+        .np-card {
+            background:#fff; border-radius:var(--radius); box-shadow:var(--shadow-lg);
+            padding:48px 40px; width:100%; max-width:460px; text-align:center;
+        }
+        .np-icon { font-size:3.5rem; color:var(--gray-300); margin-bottom:20px; }
+        .np-card h1 { font-size:1.3rem; margin-bottom:8px; color:var(--gray-700); }
+        .np-card p { color:var(--gray-500); font-size:0.92rem; margin-bottom:28px; line-height:1.7; }
+        @media (max-width:480px) { .np-card { padding:32px 20px; margin:16px; } }
+    </style>
+</head>
+<body>
+<div class="np-card">
+    <div class="np-icon"><i class="bi bi-person-lock"></i></div>
+    <h1>مرحباً {{ request.user.full_name|default:request.user.username }}</h1>
+    <p>
+        حسابك نشط، لكن لم يتم تعيين صلاحيات له بعد.<br>
+        تواصل مع مدير النظام لمنحك الوصول المناسب.
+    </p>
+    <a href="{% url 'accounts:logout' %}" class="btn btn-outline">
+        <i class="bi bi-box-arrow-right"></i> تسجيل الخروج
+    </a>
+</div>
+</body>
+</html>

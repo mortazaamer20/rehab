@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}تقرير الفترة {{ date_from }} - {{ date_to }}{% endblock %}
+{% block page_title %}تقرير فترة زمنية{% endblock %}
+{% block nav_reports %}active{% endblock %}
+{% block topbar_actions %}
+<div style="display:flex;gap:8px;">
+    <button onclick="window.print()" class="btn btn-outline btn-sm"><i class="bi bi-printer"></i> طباعة</button>
+    <a href="{% url 'reports:period' %}?date_from={{ date_from }}&date_to={{ date_to }}&export=excel" class="btn btn-success btn-sm"><i class="bi bi-file-earmark-excel"></i> Excel</a>
+    <a href="{% url 'reports:home' %}" class="btn btn-outline btn-sm"><i class="bi bi-arrow-right"></i> العودة</a>
+</div>
+{% endblock %}
+{% block content %}
+{% if daily_stats %}
+<div class="stats-grid">
+    <div class="stat-card">
+        <div class="stat-icon primary"><i class="bi bi-calendar-check"></i></div>
+        <div class="stat-info"><div class="value">{{ daily_stats|length }}</div><div class="label">أيام التقييم</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon success"><i class="bi bi-clipboard2-data"></i></div>
+        <div class="stat-info"><div class="value">{{ overall.total }}</div><div class="label">إجمالي التقييمات</div></div>
+    </div>
+    <div class="stat-card">
+        <div class="stat-icon {% if overall.avg_total >= 60 %}success{% elif overall.avg_total >= 40 %}warning{% else %}danger{% endif %}"><i class="bi bi-speedometer2"></i></div>
+        <div class="stat-info"><div class="value">{{ overall.avg_total|floatformat:1 }}%</div><div class="label">المتوسط العام</div></div>
+    </div>
+</div>
+
+{% if center_performance %}
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header"><h2>أداء المراكز</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>المركز</th><th>المحور</th><th>المتوسط</th></tr></thead>
+            <tbody>
+            {% for s in center_performance %}
+            {% if s.avg_score %}
+            <tr>
+                <td><strong>{{ s.name }}</strong></td>
+                <td>{{ s.axis }}</td>
+                <td>
+                    <strong>{{ s.avg_score|floatformat:1 }}%</strong>
+                    <div class="progress-bar" style="width:60px;display:inline-block;vertical-align:middle;margin-right:8px;">
+                        <div class="fill {% if s.avg_score >= 60 %}green{% elif s.avg_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ s.avg_score|floatformat:0 }}%;"></div>
+                    </div>
+                </td>
+            </tr>
+            {% endif %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+
+<div class="card">
+    <div class="card-header"><h2>الأداء اليومي</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>التاريخ</th><th>التقييمات</th><th>المتوسط</th><th>تقدّم</th><th>ثابت</th><th>تراجع</th></tr></thead>
+            <tbody>
+            {% for d in daily_stats %}
+            <tr>
+                <td>{{ d.assessment__date|date:"Y/m/d" }}</td>
+                <td>{{ d.count }}</td>
+                <td>
+                    <strong>{{ d.avg_score|floatformat:1 }}%</strong>
+                    <div class="progress-bar" style="width:60px;display:inline-block;vertical-align:middle;margin-right:8px;">
+                        <div class="fill {% if d.avg_score >= 60 %}green{% elif d.avg_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ d.avg_score|floatformat:0 }}%;"></div>
+                    </div>
+                </td>
+                <td><span class="badge badge-success">{{ d.progressing }}</span></td>
+                <td><span class="badge badge-warning">{{ d.stable }}</span></td>
+                <td><span class="badge badge-danger">{{ d.regressing }}</span></td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% else %}
+<div class="card"><div class="card-body" style="text-align:center;padding:40px;color:var(--gray-500);">لا توجد تقييمات في الفترة المحددة.</div></div>
+{% endif %}
+{% endblock %}

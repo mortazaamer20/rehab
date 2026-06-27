@@ -1,0 +1,8 @@
+{% extends "_error_base.html" %}
+{% block title %}خطأ في الخادم{% endblock %}
+{% block body %}
+<div class="err-icon">⚠️</div>
+<div class="err-code" style="--c:#dc2626;">500</div>
+<div class="err-title">حدث خطأ غير متوقع</div>
+<div class="err-msg">واجه النظام مشكلة أثناء معالجة طلبك. تم تسجيل الخطأ تلقائياً.<br>إذا تكرر الأمر راجع مدير النظام.</div>
+{% endblock %}

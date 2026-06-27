@@ -1,0 +1,151 @@
+{% extends "base.html" %}{% load perm_tags %}
+{% block title %}تقييم {{ assessment.beneficiary.full_name }} - {{ assessment.date }}{% endblock %}
+{% block page_title %}تفاصيل التقييم{% endblock %}
+{% block nav_assessments %}active{% endblock %}
+{% block topbar_actions %}
+<div style="display:flex;gap:8px;">
+    <button onclick="window.print()" class="btn btn-outline btn-sm"><i class="bi bi-printer"></i> طباعة</button>
+    {% if user|can_edit:"assessments" %}
+    <a href="{% url 'assessments:edit' assessment.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-pencil"></i> تعديل</a>
+    {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<div class="grid-2" style="margin-bottom:20px;">
+    <div class="card">
+        <div class="card-header"><h2>بيانات التقييم</h2></div>
+        <div class="card-body">
+            <table>
+                <tr><th style="width:140px;">المستفيد</th><td><a href="{% url 'beneficiaries:detail' assessment.beneficiary.pk %}">{{ assessment.beneficiary.full_name }}</a></td></tr>
+                <tr><th>التاريخ</th><td>{{ assessment.date|date:"Y/m/d" }}</td></tr>
+                <tr><th>عدد الأنشطة المقيَّمة</th><td>{{ activity_records|length }}</td></tr>
+                <tr><th>عدد العيادات</th><td>{{ clinic_records|length }}</td></tr>
+                <tr><th>أنشأه</th><td>{{ assessment.assessed_by.full_name|default:"—" }}</td></tr>
+            </table>
+            {% if assessment.notes %}<div style="margin-top:12px;"><strong>ملاحظات:</strong> {{ assessment.notes }}</div>{% endif %}
+        </div>
+    </div>
+
+    {% if assessment.rehab_index %}
+    <div class="card">
+        <div class="card-header"><h2>مؤشر التأهيل اليومي</h2></div>
+        <div class="card-body" style="text-align:center;">
+            <div class="score-gauge" style="background:conic-gradient(
+                {% if assessment.rehab_index.total_score >= 60 %}var(--success){% elif assessment.rehab_index.total_score >= 40 %}var(--warning){% else %}var(--danger){% endif %} 0% {{ assessment.rehab_index.total_score }}%,
+                var(--gray-200) {{ assessment.rehab_index.total_score }}% 100%
+            );margin-bottom:12px;">
+                <div style="width:80px;height:80px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;">
+                    {{ assessment.rehab_index.total_score }}%
+                </div>
+            </div>
+            {% if assessment.rehab_index.status == "progressing" %}<span class="badge badge-success" style="font-size:0.9rem;padding:6px 16px;">تقدّم مستقر</span>
+            {% elif assessment.rehab_index.status == "stable" %}<span class="badge badge-warning" style="font-size:0.9rem;padding:6px 16px;">ثابت</span>
+            {% else %}<span class="badge badge-danger" style="font-size:0.9rem;padding:6px 16px;">تراجع يحتاج تدخّل</span>{% endif %}
+
+            <div style="margin-top:20px;text-align:right;">
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
+                        <span>الطبي والنفسي ({{ assessment.rehab_index.medical_weight }}%)</span>
+                        <strong>{{ assessment.rehab_index.medical_psychological_score }}%</strong>
+                    </div>
+                    <div class="progress-bar"><div class="fill {% if assessment.rehab_index.medical_psychological_score >= 60 %}green{% elif assessment.rehab_index.medical_psychological_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ assessment.rehab_index.medical_psychological_score }}%;"></div></div>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
+                        <span>السلوكي والانضباطي ({{ assessment.rehab_index.behavioral_weight }}%)</span>
+                        <strong>{{ assessment.rehab_index.behavioral_score }}%</strong>
+                    </div>
+                    <div class="progress-bar"><div class="fill {% if assessment.rehab_index.behavioral_score >= 60 %}green{% elif assessment.rehab_index.behavioral_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ assessment.rehab_index.behavioral_score }}%;"></div></div>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
+                        <span>المهاري والتقني ({{ assessment.rehab_index.skill_weight }}%)</span>
+                        <strong>{{ assessment.rehab_index.skill_technical_score }}%</strong>
+                    </div>
+                    <div class="progress-bar"><div class="fill {% if assessment.rehab_index.skill_technical_score >= 60 %}green{% elif assessment.rehab_index.skill_technical_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ assessment.rehab_index.skill_technical_score }}%;"></div></div>
+                </div>
+                <div style="margin-bottom:10px;">
+                    <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
+                        <span>الاجتماعي والروحي ({{ assessment.rehab_index.social_weight }}%)</span>
+                        <strong>{{ assessment.rehab_index.social_spiritual_score }}%</strong>
+                    </div>
+                    <div class="progress-bar"><div class="fill {% if assessment.rehab_index.social_spiritual_score >= 60 %}green{% elif assessment.rehab_index.social_spiritual_score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ assessment.rehab_index.social_spiritual_score }}%;"></div></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+
+{% if activity_records %}
+<div class="card" style="margin-bottom:20px;">
+    <div class="card-header"><h2>سجلات الأنشطة ({{ activity_records|length }})</h2></div>
+    <div class="card-body">
+        {% for rec in activity_records %}
+        <div class="record-block">
+            <div class="record-head">
+                <div>
+                    <strong>{{ rec.activity.name }}</strong>
+                    <span class="record-center">{{ rec.activity.center.name }}</span>
+                    {% if rec.recorded_by %}<span class="record-center"><i class="bi bi-person"></i> {{ rec.recorded_by.full_name }}</span>{% endif %}
+                </div>
+                <div style="text-align:left;min-width:110px;">
+                    <strong>{{ rec.score }}%</strong>
+                    <div class="progress-bar" style="width:90px;margin-top:4px;">
+                        <div class="fill {% if rec.score >= 60 %}green{% elif rec.score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ rec.score }}%;"></div>
+                    </div>
+                </div>
+            </div>
+            {% if rec.general_items %}
+            <div class="record-items">
+                {% for item in rec.general_items %}
+                <div class="record-item"><span class="ri-label">{{ item.label }}</span><span class="ri-value">{{ item.value }}</span></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if rec.detail_items %}
+            <div class="record-items">
+                {% for item in rec.detail_items %}
+                <div class="record-item"><span class="ri-label">{{ item.label }}</span><span class="ri-value">{{ item.value }}</span></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if rec.notes %}<div class="record-notes"><i class="bi bi-chat-left-text"></i> {{ rec.notes }}</div>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+
+{% if clinic_records %}
+<div class="card">
+    <div class="card-header"><h2>سجلات العيادات ({{ clinic_records|length }})</h2></div>
+    <div class="card-body">
+        {% for rec in clinic_records %}
+        <div class="record-block">
+            <div class="record-head">
+                <div>
+                    <strong>{{ rec.clinic.name }}</strong>
+                    <span class="record-center">{{ rec.clinic.center.name }}</span>
+                </div>
+                <div style="text-align:left;min-width:110px;">
+                    <strong>{{ rec.score }}%</strong>
+                    <div class="progress-bar" style="width:90px;margin-top:4px;">
+                        <div class="fill {% if rec.score >= 60 %}green{% elif rec.score >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ rec.score }}%;"></div>
+                    </div>
+                </div>
+            </div>
+            {% if rec.detail_items %}
+            <div class="record-items">
+                {% for item in rec.detail_items %}
+                <div class="record-item"><span class="ri-label">{{ item.label }}</span><span class="ri-value">{{ item.value }}{% if item.unit %} {{ item.unit }}{% endif %}</span></div>
+                {% endfor %}
+            </div>
+            {% endif %}
+            {% if rec.notes %}<div class="record-notes"><i class="bi bi-chat-left-text"></i> {{ rec.notes }}</div>{% endif %}
+        </div>
+        {% endfor %}
+    </div>
+</div>
+{% endif %}
+{% endblock %}

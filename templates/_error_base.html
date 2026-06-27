@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}خطأ{% endblock %} - مجمع التأهيل</title>
+    <style>
+        @font-face {
+            font-family: 'Tajawal'; font-weight: 500; font-display: swap;
+            src: url('/static/fonts/tajawal/Tajawal-Medium.ttf') format('truetype');
+        }
+        @font-face {
+            font-family: 'Tajawal'; font-weight: 700; font-display: swap;
+            src: url('/static/fonts/tajawal/Tajawal-Bold.ttf') format('truetype');
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: 'Tajawal', system-ui, sans-serif;
+            background: #f1f5f9; color: #1e293b;
+            min-height: 100vh; display: flex; align-items: center; justify-content: center;
+            padding: 24px;
+        }
+        .err-card {
+            background: #fff; border-radius: 18px; padding: 48px 40px;
+            box-shadow: 0 10px 40px rgba(0,0,0,.08); text-align: center; max-width: 460px;
+        }
+        .err-code { font-size: 84px; font-weight: 700; color: var(--c, #0d6efd); line-height: 1; }
+        .err-icon { font-size: 56px; margin-bottom: 8px; }
+        .err-title { font-size: 22px; font-weight: 700; margin: 16px 0 8px; }
+        .err-msg { color: #64748b; font-size: 15px; line-height: 1.7; margin-bottom: 28px; }
+        .err-btn {
+            display: inline-block; background: #0d6efd; color: #fff; text-decoration: none;
+            padding: 12px 32px; border-radius: 10px; font-weight: 700; font-size: 15px;
+            transition: background .15s;
+        }
+        .err-btn:hover { background: #0b5ed7; }
+    </style>
+</head>
+<body>
+    <div class="err-card">
+        {% block body %}{% endblock %}
+        <a href="/" class="err-btn">العودة للرئيسية</a>
+    </div>
+</body>
+</html>

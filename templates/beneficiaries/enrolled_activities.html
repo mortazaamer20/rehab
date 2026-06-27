@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% load perm_tags %}
+{% block title %}مصفوفة الأنشطة — {{ b.full_name }}{% endblock %}
+{% block page_title %}مصفوفة الرغبات والقدرات المعتمدة{% endblock %}
+{% block nav_beneficiaries %}active{% endblock %}
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <h2>{{ b.full_name }} — تحديد الأنشطة المعتمدة</h2>
+    </div>
+    <div class="card-body">
+        <p style="color:var(--gray-500);margin-bottom:20px;">اختر الأنشطة التي يشارك فيها المستفيد ضمن برنامج التأهيل.</p>
+        <form method="post">
+            {% csrf_token %}
+            {% regroup all_activities by center as center_groups %}
+            {% for group in center_groups %}
+            <div style="margin-bottom:24px;">
+                <div style="font-weight:700;color:var(--primary-dark);margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid var(--primary-100);">
+                    <i class="bi bi-building" style="margin-left:6px;"></i>{{ group.grouper.name }}
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;padding-right:8px;">
+                    {% for activity in group.list %}
+                    <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;padding:8px 16px;border-radius:20px;border:1.5px solid {% if activity.pk in enrolled_ids %}var(--primary){% else %}var(--gray-200){% endif %};background:{% if activity.pk in enrolled_ids %}var(--primary-50){% else %}#fff{% endif %};transition:all .15s;user-select:none;" class="activity-chip">
+                        <input type="checkbox" name="activities" value="{{ activity.pk }}"
+                               {% if activity.pk in enrolled_ids %}checked{% endif %}
+                               style="accent-color:var(--primary);">
+                        <span style="font-size:0.9rem;color:{% if activity.pk in enrolled_ids %}var(--primary-dark){% else %}var(--gray-700){% endif %};">{{ activity.name }}</span>
+                    </label>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endfor %}
+            {% if not center_groups %}
+            <p style="color:var(--gray-400);text-align:center;padding:24px;">لا توجد أنشطة متاحة. أضف أنشطة من إعدادات المراكز أولاً.</p>
+            {% endif %}
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary"><i class="bi bi-check-lg"></i> حفظ المصفوفة</button>
+                <a href="{% url 'beneficiaries:detail' b.pk %}" class="btn btn-outline">إلغاء</a>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('.activity-chip input[type="checkbox"]').forEach(function(cb) {
+    cb.addEventListener('change', function() {
+        var chip = cb.closest('.activity-chip');
+        var span = chip.querySelector('span');
+        if (cb.checked) {
+            chip.style.borderColor = 'var(--primary)';
+            chip.style.background = 'var(--primary-50)';
+            span.style.color = 'var(--primary-dark)';
+        } else {
+            chip.style.borderColor = 'var(--gray-200)';
+            chip.style.background = '#fff';
+            span.style.color = 'var(--gray-700)';
+        }
+    });
+});
+</script>
+{% endblock %}

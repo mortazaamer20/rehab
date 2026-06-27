@@ -1,0 +1,404 @@
+{% load static %}{% load perm_tags %}<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}مجمع التأهيل{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'fonts/tajawal/tajawal.css' %}">
+    <link rel="stylesheet" href="{% static 'fonts/bootstrap-icons/bootstrap-icons.min.css' %}">
+    <link rel="stylesheet" href="{% static 'css/style.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+<div class="layout">
+    <div class="sidebar-overlay" onclick="toggleSidebar()"></div>
+    <aside class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="logo"><i class="bi bi-heart-pulse"></i></div>
+            <div>
+                <h1>مجمع التأهيل</h1>
+                <p>نظام إدارة المستفيدين</p>
+            </div>
+        </div>
+        <nav class="sidebar-nav">
+            <div class="nav-section">
+                <div class="nav-section-title">الرئيسية</div>
+                {% if user|can_view:"dashboard" %}
+                <a href="{% url 'dashboard:home' %}" class="nav-item {% block nav_dashboard %}{% endblock %}">
+                    <i class="bi bi-grid-1x2"></i> لوحة المؤشرات
+                </a>
+                {% endif %}
+            </div>
+            <div class="nav-section">
+                <div class="nav-section-title">إدارة البيانات</div>
+                {% if user|can_view:"beneficiaries" %}
+                <a href="{% url 'beneficiaries:list' %}" class="nav-item {% block nav_beneficiaries %}{% endblock %}">
+                    <i class="bi bi-people"></i> المستفيدون
+                </a>
+                {% endif %}
+                {% if user|can_view:"assessments" %}
+                <a href="{% url 'assessments:list' %}" class="nav-item {% block nav_assessments %}{% endblock %}">
+                    <i class="bi bi-clipboard2-pulse"></i> التقييمات اليومية
+                </a>
+                <a href="{% url 'assessments:audit_log' %}" class="nav-item {% block nav_audit_log %}{% endblock %}">
+                    <i class="bi bi-clock-history"></i> سجل التدقيق
+                </a>
+                {% endif %}
+                {% if user|can_view:"reports" %}
+                <a href="{% url 'reports:home' %}" class="nav-item {% block nav_reports %}{% endblock %}">
+                    <i class="bi bi-bar-chart-line"></i> التقارير والإحصائيات
+                </a>
+                {% endif %}
+            </div>
+            <div class="nav-section">
+                <div class="nav-section-title">الإعدادات</div>
+                {% if user|can_view:"centers" %}
+                <a href="{% url 'centers:list' %}" class="nav-item {% block nav_centers %}{% endblock %}">
+                    <i class="bi bi-building"></i> المراكز والأنشطة
+                </a>
+                {% endif %}
+                {% if user|can_view:"settings" %}
+                <a href="{% url 'centers:general_field_list' %}" class="nav-item {% block nav_general_fields %}{% endblock %}">
+                    <i class="bi bi-ui-checks"></i> حقول الاستمارة العامة
+                </a>
+                {% endif %}
+                {% if user|can_view:"users" %}
+                <a href="{% url 'accounts:user_list' %}" class="nav-item {% block nav_users %}{% endblock %}">
+                    <i class="bi bi-person-gear"></i> المستخدمون
+                </a>
+                {% endif %}
+                {% if user|can_view:"roles" %}
+                <a href="{% url 'accounts:role_list' %}" class="nav-item {% block nav_roles %}{% endblock %}">
+                    <i class="bi bi-shield-lock"></i> الأدوار والصلاحيات
+                </a>
+                {% endif %}
+            </div>
+        </nav>
+        <div class="sidebar-user">
+            <div class="avatar">{{ user.full_name|truncatechars:1 }}</div>
+            <div class="info">
+                <div class="name">{{ user.full_name|default:user.username }}</div>
+                <div class="role-name">{{ user.role.name|default:"مدير النظام" }}</div>
+            </div>
+            <a href="{% url 'accounts:logout' %}" title="تسجيل الخروج" style="color:var(--gray-400);">
+                <i class="bi bi-box-arrow-left"></i>
+            </a>
+        </div>
+    </aside>
+
+    <main class="main-content">
+        <header class="topbar">
+            <button class="btn-menu" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+            <div class="page-title">{% block page_title %}{% endblock %}</div>
+            {% block topbar_actions %}{% endblock %}
+        </header>
+
+        <div class="page-content">
+            {% if messages %}
+            {% for message in messages %}
+            <div class="alert alert-{{ message.tags }}" role="alert">
+                <i class="bi bi-{% if message.tags == 'success' %}check-circle{% elif message.tags == 'error' %}exclamation-circle{% else %}info-circle{% endif %}"></i>
+                <span>{{ message }}</span>
+                <button class="alert-close" onclick="dismissAlert(this)" aria-label="إغلاق"><i class="bi bi-x"></i></button>
+            </div>
+            {% endfor %}
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </div>
+    </main>
+</div>
+
+<!-- تحذير انتهاء الجلسة -->
+<div id="session-toast" class="session-toast" style="display:none;" role="alert">
+    <i class="bi bi-clock-history toast-icon"></i>
+    <span>ستنتهي جلستك خلال <strong id="session-countdown"></strong>. احفظ عملك الآن.</span>
+    <button class="toast-close" onclick="document.getElementById('session-toast').style.display='none'" aria-label="إغلاق"><i class="bi bi-x"></i></button>
+</div>
+
+<script src="{% static 'django_htmx/htmx.min.js' %}"></script>
+<script>
+/* ===== Sidebar ===== */
+function toggleSidebar() {
+    document.getElementById('sidebar').classList.toggle('open');
+    document.querySelector('.sidebar-overlay').classList.toggle('open');
+}
+
+/* ===== Auto-init accordions ===== */
+document.querySelectorAll('.accordion-header').forEach(function(h) {
+    h.addEventListener('click', function() {
+        var body = this.nextElementSibling;
+        body.classList.toggle('open');
+        var icon = this.querySelector('.accordion-icon');
+        if (icon) icon.classList.toggle('bi-chevron-down');
+        if (icon) icon.classList.toggle('bi-chevron-up');
+    });
+});
+
+/* ===== Dismiss alerts ===== */
+function dismissAlert(btn) {
+    var alert = btn.closest('.alert');
+    if (!alert) return;
+    alert.classList.add('dismissing');
+    setTimeout(function() { alert.remove(); }, 380);
+}
+/* Auto-dismiss success alerts after 5 s */
+document.querySelectorAll('.alert-success').forEach(function(el) {
+    setTimeout(function() {
+        if (el.isConnected) { el.classList.add('dismissing'); setTimeout(function() { el.remove(); }, 380); }
+    }, 5000);
+});
+
+/* ===== Session expiry warning ===== */
+(function() {
+    var remaining = {{ session_remaining_seconds|default:28800 }};
+    var warnAt = 5 * 60; /* show warning 5 minutes before expiry */
+    var toast = document.getElementById('session-toast');
+    var countdown = document.getElementById('session-countdown');
+    if (!toast || remaining <= 0) return;
+    var showAfterMs = Math.max(0, (remaining - warnAt) * 1000);
+    setTimeout(function() {
+        toast.style.display = 'flex';
+        var left = warnAt;
+        countdown.textContent = formatMin(left);
+        var timer = setInterval(function() {
+            left--;
+            if (left <= 0) { clearInterval(timer); toast.style.display = 'none'; return; }
+            countdown.textContent = formatMin(left);
+        }, 1000);
+    }, showAfterMs);
+    function formatMin(s) {
+        var m = Math.floor(s / 60), sec = s % 60;
+        return m + ':' + (sec < 10 ? '0' : '') + sec + ' دقيقة';
+    }
+})();
+
+/* ===== Searchable select ===== */
+function makeSearchable(select) {
+    if (select.dataset.ssReady) return;
+    select.dataset.ssReady = "1";
+    var wrap = document.createElement('div');
+    wrap.className = 'ss-wrap';
+    select.parentNode.insertBefore(wrap, select);
+    wrap.appendChild(select);
+    select.style.display = 'none';
+
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'form-input ss-input';
+    input.placeholder = select.getAttribute('data-placeholder') || 'ابحث أو اختر...';
+    input.autocomplete = 'off';
+    var list = document.createElement('div');
+    list.className = 'ss-list';
+    wrap.appendChild(input);
+    wrap.appendChild(list);
+
+    function render(filter) {
+        list.innerHTML = '';
+        var f = (filter || '').toLowerCase();
+        var count = 0;
+        Array.prototype.forEach.call(select.options, function(opt) {
+            if (!opt.value) return;
+            if (f && opt.text.toLowerCase().indexOf(f) === -1) return;
+            count++;
+            var item = document.createElement('div');
+            item.className = 'ss-item';
+            item.textContent = opt.text;
+            if (opt.value === select.value) item.classList.add('selected');
+            item.addEventListener('mousedown', function(e) {
+                e.preventDefault();
+                select.value = opt.value;
+                input.value = opt.text;
+                list.classList.remove('open');
+                select.dispatchEvent(new Event('change'));
+            });
+            list.appendChild(item);
+        });
+        if (count === 0) {
+            var empty = document.createElement('div');
+            empty.className = 'ss-empty';
+            empty.textContent = 'لا توجد نتائج';
+            list.appendChild(empty);
+        }
+    }
+
+    if (select.value && select.selectedIndex >= 0) {
+        input.value = select.options[select.selectedIndex].text;
+    }
+    input.addEventListener('focus', function() { render(''); list.classList.add('open'); });
+    input.addEventListener('input', function() { render(input.value); list.classList.add('open'); });
+    document.addEventListener('click', function(e) {
+        if (!wrap.contains(e.target)) {
+            list.classList.remove('open');
+            if (select.value && select.selectedIndex >= 0) {
+                input.value = select.options[select.selectedIndex].text;
+            } else {
+                input.value = '';
+            }
+        }
+    });
+}
+document.querySelectorAll('select.searchable').forEach(makeSearchable);
+
+/* ===== منع الإرسال المزدوج ===== */
+document.querySelectorAll('form').forEach(function(form) {
+    if (form.hasAttribute('hx-post') || form.hasAttribute('hx-get')) return;
+    form.addEventListener('submit', function() {
+        var btn = form.querySelector('button[type="submit"], input[type="submit"]');
+        if (!btn || btn.dataset.submitting) return;
+        if (!form.checkValidity()) return;
+        btn.dataset.submitting = '1';
+        btn.dataset.originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.style.opacity = '0.7';
+        btn.style.cursor = 'wait';
+        btn.innerHTML = '<i class="bi bi-arrow-repeat spin"></i> جارٍ الحفظ...';
+        setTimeout(function() {
+            if (btn.dataset.submitting) {
+                btn.disabled = false;
+                btn.style.opacity = '';
+                btn.style.cursor = '';
+                btn.innerHTML = btn.dataset.originalHtml;
+                delete btn.dataset.submitting;
+            }
+        }, 10000);
+    });
+});
+
+/* ===== رسم مخطط الاتجاه (يُستخدم في صفحة المستفيد) ===== */
+function drawTrendChart(containerId, points) {
+    var container = document.getElementById(containerId);
+    if (!container || !points || points.length === 0) {
+        if (container) container.innerHTML = '<p style="text-align:center;color:var(--gray-400);padding:40px 0;">لا توجد بيانات كافية لعرض المخطط</p>';
+        return;
+    }
+
+    var W = container.clientWidth || 560;
+    var H = 220;
+    var PAD = {top: 20, right: 16, bottom: 48, left: 48};
+    var cW = W - PAD.left - PAD.right;
+    var cH = H - PAD.top - PAD.bottom;
+    var n = points.length;
+
+    function xPos(i) { return PAD.left + (n === 1 ? cW / 2 : i * cW / (n - 1)); }
+    function yPos(v) { return PAD.top + cH - (v / 100 * cH); }
+    function scoreColor(v) {
+        if (v >= 60) return 'var(--success)';
+        if (v >= 40) return 'var(--warning)';
+        return 'var(--danger)';
+    }
+
+    var ns = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+    svg.setAttribute('width', '100%');
+    svg.setAttribute('height', H);
+    svg.setAttribute('direction', 'ltr');
+    svg.style.display = 'block';
+    svg.style.direction = 'ltr';
+    svg.setAttribute('aria-label', 'مخطط مؤشر التأهيل');
+
+    /* خطوط شبكة أفقية */
+    [0, 20, 40, 60, 80, 100].forEach(function(v) {
+        var y = yPos(v);
+        var line = document.createElementNS(ns, 'line');
+        line.setAttribute('x1', PAD.left); line.setAttribute('x2', PAD.left + cW);
+        line.setAttribute('y1', y); line.setAttribute('y2', y);
+        line.setAttribute('stroke', v === 40 || v === 60 ? '#e5e7eb' : '#f3f4f6');
+        line.setAttribute('stroke-width', v === 40 || v === 60 ? '1.5' : '1');
+        if (v === 40 || v === 60) line.setAttribute('stroke-dasharray', '4 3');
+        svg.appendChild(line);
+        /* قيمة المحور Y */
+        var txt = document.createElementNS(ns, 'text');
+        txt.setAttribute('x', PAD.left - 6);
+        txt.setAttribute('y', y + 4);
+        txt.setAttribute('text-anchor', 'end');
+        txt.setAttribute('font-size', '10');
+        txt.setAttribute('fill', '#9ca3af');
+        txt.textContent = v + '%';
+        svg.appendChild(txt);
+    });
+
+    /* خط المسار */
+    if (n > 1) {
+        var pathD = points.map(function(p, i) {
+            return (i === 0 ? 'M' : 'L') + xPos(i).toFixed(1) + ',' + yPos(p.value).toFixed(1);
+        }).join(' ');
+        var path = document.createElementNS(ns, 'path');
+        path.setAttribute('d', pathD);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke', '#0891b2');
+        path.setAttribute('stroke-width', '2.5');
+        path.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('stroke-linecap', 'round');
+        svg.appendChild(path);
+
+        /* ظل تحت المسار */
+        var areaD = pathD + ' L' + xPos(n-1).toFixed(1) + ',' + (PAD.top + cH) + ' L' + PAD.left.toFixed(1) + ',' + (PAD.top + cH) + ' Z';
+        var area = document.createElementNS(ns, 'path');
+        area.setAttribute('d', areaD);
+        area.setAttribute('fill', 'rgba(8,145,178,0.08)');
+        svg.insertBefore(area, path);
+    }
+
+    /* نقاط ومواعيد */
+    points.forEach(function(p, i) {
+        var cx = xPos(i), cy = yPos(p.value);
+        /* دائرة */
+        var circle = document.createElementNS(ns, 'circle');
+        circle.setAttribute('cx', cx); circle.setAttribute('cy', cy);
+        circle.setAttribute('r', '5');
+        circle.setAttribute('fill', scoreColor(p.value));
+        circle.setAttribute('stroke', '#fff');
+        circle.setAttribute('stroke-width', '2');
+        svg.appendChild(circle);
+        /* قيمة فوق النقطة */
+        var val = document.createElementNS(ns, 'text');
+        val.setAttribute('x', cx);
+        val.setAttribute('y', cy - 10);
+        val.setAttribute('text-anchor', 'middle');
+        val.setAttribute('font-size', '10');
+        val.setAttribute('font-weight', '700');
+        val.setAttribute('fill', scoreColor(p.value));
+        val.textContent = p.value + '%';
+        svg.appendChild(val);
+        /* تاريخ أسفل */
+        if (n <= 15 || i % Math.ceil(n / 10) === 0 || i === n - 1) {
+            var lbl = document.createElementNS(ns, 'text');
+            lbl.setAttribute('x', cx);
+            lbl.setAttribute('y', H - PAD.bottom + 16);
+            lbl.setAttribute('text-anchor', 'middle');
+            lbl.setAttribute('font-size', '9');
+            lbl.setAttribute('fill', '#6b7280');
+            lbl.textContent = p.label;
+            svg.appendChild(lbl);
+        }
+    });
+
+    /* مفتاح الألوان */
+    var legend = [
+        {color: 'var(--success)', label: 'تقدّم ≥60%'},
+        {color: 'var(--warning)', label: 'ثابت 40-59%'},
+        {color: 'var(--danger)',  label: 'تراجع <40%'}
+    ];
+    var lx = PAD.left;
+    legend.forEach(function(l) {
+        var dot = document.createElementNS(ns, 'circle');
+        dot.setAttribute('cx', lx + 5); dot.setAttribute('cy', H - 8);
+        dot.setAttribute('r', '4'); dot.setAttribute('fill', l.color);
+        svg.appendChild(dot);
+        var ltxt = document.createElementNS(ns, 'text');
+        ltxt.setAttribute('x', lx + 13); ltxt.setAttribute('y', H - 4);
+        ltxt.setAttribute('font-size', '9'); ltxt.setAttribute('fill', '#6b7280');
+        ltxt.textContent = l.label;
+        svg.appendChild(ltxt);
+        lx += 90;
+    });
+
+    container.innerHTML = '';
+    container.appendChild(svg);
+}
+</script>
+{% block extra_js %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,146 @@
+{% extends "base.html" %}{% load perm_tags %}
+{% block title %}{{ b.full_name }}{% endblock %}
+{% block page_title %}ملف المستفيد{% endblock %}
+{% block nav_beneficiaries %}active{% endblock %}
+{% block topbar_actions %}
+<div style="display:flex;gap:8px;flex-wrap:wrap;">
+    {% if user|can_edit:"beneficiaries" %}
+    <a href="{% url 'beneficiaries:activities' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-grid-3x3-gap"></i> مصفوفة الأنشطة</a>
+    <a href="{% url 'beneficiaries:edit' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-pencil"></i> تعديل</a>
+    {% endif %}
+    {% if user|can_add:"assessments" %}
+    <a href="{% url 'assessments:create' %}?beneficiary={{ b.pk }}" class="btn btn-primary btn-sm"><i class="bi bi-clipboard2-pulse"></i> تقييم يومي</a>
+    {% endif %}
+    {% if user|can_view:"reports" %}
+    <a href="{% url 'dashboard:beneficiary_report' b.pk %}" class="btn btn-success btn-sm"><i class="bi bi-graph-up"></i> التقرير</a>
+    {% endif %}
+</div>
+{% endblock %}
+{% block content %}
+<div class="grid-2" style="margin-bottom:24px;">
+    <div class="card">
+        <div class="card-header"><h2>البيانات الأساسية</h2></div>
+        <div class="card-body">
+            <table>
+                <tr><th style="width:140px;">الرقم المرجعي</th><td><strong>{{ b.ref_number }}</strong></td></tr>
+                <tr><th>الاسم</th><td>{{ b.full_name }}</td></tr>
+                <tr><th>الجنس</th><td>{{ b.get_gender_display }}</td></tr>
+                <tr><th>العمر</th><td>{{ b.age }} سنة</td></tr>
+                <tr><th>تاريخ الميلاد</th><td>{{ b.date_of_birth|date:"Y/m/d" }}</td></tr>
+                <tr><th>رقم الهوية</th><td>{{ b.national_id|default:"—" }}</td></tr>
+                <tr><th>الهاتف</th><td>{{ b.phone|default:"—" }}</td></tr>
+                <tr><th>تاريخ الدخول</th><td>{{ b.admission_date|date:"Y/m/d" }}</td></tr>
+                <tr><th>الحالة</th><td>
+                    {% if b.status == "active" %}<span class="badge badge-success">نشط</span>
+                    {% elif b.status == "discharged" %}<span class="badge badge-gray">خرج</span>
+                    {% elif b.status == "suspended" %}<span class="badge badge-warning">معلّق</span>
+                    {% else %}<span class="badge badge-info">محوّل</span>{% endif %}
+                </td></tr>
+            </table>
+            {% if b.admission_reason %}
+            <div style="margin-top:16px;">
+                <strong>سبب الدخول:</strong>
+                <p style="color:var(--gray-600);margin-top:4px;">{{ b.admission_reason }}</p>
+            </div>
+            {% endif %}
+            {% if b.medical_history %}
+            <div style="margin-top:12px;">
+                <strong>التاريخ المرضي:</strong>
+                <p style="color:var(--gray-600);margin-top:4px;white-space:pre-wrap;">{{ b.medical_history }}</p>
+            </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="card">
+        <div class="card-header"><h2>مؤشر التأهيل — الاتجاه العام</h2></div>
+        <div class="card-body" style="padding:16px;">
+            <div id="beneficiary-trend-chart" style="min-height:180px;"></div>
+            {% if not chart_data or chart_data == '[]' %}
+            <p style="text-align:center;color:var(--gray-400);padding:40px 0;">لا توجد تقييمات بعد</p>
+            {% endif %}
+        </div>
+    </div>
+</div>
+
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;">
+        <h2>مصفوفة الرغبات والقدرات المعتمدة</h2>
+        {% if user|can_edit:"beneficiaries" %}
+        <a href="{% url 'beneficiaries:activities' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-pencil-square"></i> تعديل</a>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        {% with enrolled=b.enrolled_activities.all %}
+        {% if enrolled %}
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            {% for act in enrolled %}
+            <span style="display:inline-flex;align-items:center;gap:4px;background:var(--primary-50);color:var(--primary-dark);border:1px solid var(--primary-100);border-radius:20px;padding:4px 12px;font-size:0.85rem;">
+                <i class="bi bi-check-circle-fill" style="color:var(--primary);font-size:0.75rem;"></i>
+                {{ act.center.name }} — {{ act.name }}
+            </span>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p style="color:var(--gray-400);text-align:center;padding:16px 0;">لم يتم تحديد أنشطة معتمدة بعد
+            {% if user|can_edit:"beneficiaries" %} — <a href="{% url 'beneficiaries:activities' b.pk %}">إضافة</a>{% endif %}
+        </p>
+        {% endif %}
+        {% endwith %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><h2>سجل التقييمات</h2></div>
+    <div class="card-body" style="padding:10px 16px;">
+        <div class="legend-box">
+            <div><strong>المؤشر:</strong> النسبة الكلية لمؤشر التأهيل اليومي (0–100%) محسوبة من المحاور الأربعة (الطبي 40%، السلوكي 20%، المهاري 20%، الاجتماعي 20%).</div>
+            <div style="margin-top:6px;display:flex;gap:14px;flex-wrap:wrap;">
+                <span><span class="badge badge-success">تقدّم</span> 60% فأكثر</span>
+                <span><span class="badge badge-warning">ثابت</span> 40–59%</span>
+                <span><span class="badge badge-danger">تراجع</span> أقل من 40%</span>
+            </div>
+        </div>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>التاريخ</th><th>المؤشر الكلي</th><th>الحالة</th><th></th></tr></thead>
+            <tbody>
+            {% for a in assessments %}
+            <tr>
+                <td>{{ a.date|date:"Y/m/d" }}</td>
+                <td>
+                    {% if a.rehab_index %}
+                    <strong>{{ a.rehab_index.total_score }}%</strong>
+                    <div class="progress-bar" style="width:100px;margin-top:4px;">
+                        <div class="fill {% if a.rehab_index.total_score >= 60 %}green{% elif a.rehab_index.total_score >= 40 %}yellow{% else %}red{% endif %}"
+                             style="width:{{ a.rehab_index.total_score }}%;"></div>
+                    </div>
+                    {% else %}—{% endif %}
+                </td>
+                <td>
+                    {% if a.rehab_index %}
+                    {% if a.rehab_index.status == "progressing" %}<span class="badge badge-success">تقدّم</span>
+                    {% elif a.rehab_index.status == "stable" %}<span class="badge badge-warning">ثابت</span>
+                    {% else %}<span class="badge badge-danger">تراجع</span>{% endif %}
+                    {% endif %}
+                </td>
+                <td><a href="{% url 'assessments:detail' a.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-eye"></i></a></td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" style="text-align:center;color:var(--gray-500);padding:24px;">لا توجد تقييمات بعد</td></tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+drawTrendChart('beneficiary-trend-chart', {{ chart_data|safe }});
+window.addEventListener('resize', function() {
+    drawTrendChart('beneficiary-trend-chart', {{ chart_data|safe }});
+});
+</script>
+{% endblock %}
