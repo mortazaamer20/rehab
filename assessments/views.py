@@ -395,7 +395,7 @@ def _save_clinic_records(request, assessment, clinics, prune=True):
 
         notes = request.POST.get(prefix + "notes", "").strip()
         if has_data or notes:
-            score_pct = round(total_score / total_max * 100, 2) if total_max > 0 else 50.0
+            score_pct = round(total_score / total_max * 100, 2) if total_max > 0 else 0.0
             score_pct = min(score_pct, 100.0)
             ClinicRecord.objects.update_or_create(
                 assessment=assessment, clinic=clinic,

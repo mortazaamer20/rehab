@@ -242,7 +242,7 @@ class Command(BaseCommand):
                             data[f.field_key] = "طبيعي"
                         elif f.field_type == "date":
                             data[f.field_key] = str(d)
-                    score_pct = round(total_s / total_m * 100, 2) if total_m > 0 else 50.0
+                    score_pct = round(total_s / total_m * 100, 2) if total_m > 0 else 0.0
                     ClinicRecord.objects.update_or_create(
                         assessment=assessment, clinic=cli,
                         defaults={
@@ -385,7 +385,7 @@ class Command(BaseCommand):
                         {"name": "ضغط الدم", "field_key": "blood_pressure", "field_type": "text", "unit": "ملم زئبق"},
                         {"name": "درجة حرارة الجسم", "field_key": "temperature", "field_type": "number", "unit": "°م", "normal_min": 36, "normal_max": 37.5},
                         {"name": "معدل السكر", "field_key": "blood_sugar", "field_type": "number", "unit": "ملغ/دل", "normal_min": 70, "normal_max": 140},
-                        {"name": "الوزن الكلي", "field_key": "weight", "field_type": "number", "unit": "كغم"},
+                        {"name": "الوزن الكلي", "field_key": "weight", "field_type": "text", "unit": "كغم"},
                         {"name": "وجود آلام جسدية أو شكاوى", "field_key": "complaints", "field_type": "textarea"},
                     ]},
                     {"name": "عيادة صحة الأسنان", "slug": "dental", "fields": [
