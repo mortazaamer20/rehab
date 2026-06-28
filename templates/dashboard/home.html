@@ -5,7 +5,7 @@
 {% block content %}
 
 {% if regressing_today %}
-<div class="alert alert-error" style="margin-bottom:20px;">
+<div class="alert alert-error" style="margin-bottom:16px;">
     <i class="bi bi-exclamation-triangle-fill" style="font-size:1.2rem;"></i>
     <div style="flex:1;">
         <strong>تحذير: {{ regressing_today|length }} مستفيد في حالة تراجع اليوم</strong>
@@ -20,6 +20,25 @@
         </div>
     </div>
     <button class="alert-close" onclick="dismissAlert(this)" aria-label="إغلاق"><i class="bi bi-x"></i></button>
+</div>
+{% endif %}
+
+{% if regressing_yesterday %}
+<div class="alert" style="margin-bottom:16px;background:#fff7ed;border:1px solid #f97316;color:#c2410c;display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:12px;">
+    <i class="bi bi-exclamation-circle-fill" style="font-size:1.2rem;margin-top:2px;"></i>
+    <div style="flex:1;">
+        <strong>{{ regressing_yesterday|length }} مستفيد في حالة تراجع أمس</strong>
+        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;">
+            {% for a in regressing_yesterday %}
+            <a href="{% url 'beneficiaries:detail' a.beneficiary.pk %}"
+               style="background:rgba(249,115,22,.12);color:#c2410c;padding:3px 10px;border-radius:20px;font-size:0.8rem;font-weight:600;text-decoration:none;">
+                {{ a.beneficiary.full_name }}
+                <span style="opacity:.7;">({{ a.rehab_index.total_score|floatformat:0 }}%)</span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    <button onclick="this.closest('.alert').remove()" style="background:none;border:none;cursor:pointer;color:#c2410c;font-size:1.1rem;padding:0;"><i class="bi bi-x"></i></button>
 </div>
 {% endif %}
 
@@ -58,27 +77,36 @@
     <div class="stat-card">
         <div class="stat-icon info"><i class="bi bi-graph-up-arrow"></i></div>
         <div class="stat-info">
-            <div class="value">{{ avg_score }}%</div>
-            <div class="label">متوسط المؤشر اليوم</div>
+            <div class="value" id="avg-score-display">{{ avg_score }}%</div>
+            <div class="label">متوسط المؤشر</div>
         </div>
     </div>
 </div>
 
+<!-- #8: Toggle today / yesterday -->
+<div style="display:flex;gap:8px;margin-bottom:16px;align-items:center;">
+    <span style="font-size:0.85rem;color:var(--gray-500);">عرض البيانات:</span>
+    <button id="btn-today" onclick="switchDay('today')" class="btn btn-primary btn-sm">اليوم</button>
+    <button id="btn-yesterday" onclick="switchDay('yesterday')" class="btn btn-outline btn-sm">أمس</button>
+</div>
+
 <div class="grid-2" style="margin-bottom:24px;">
     <div class="card">
-        <div class="card-header"><h2>توزيع حالات التأهيل اليوم</h2></div>
+        <div class="card-header">
+            <h2>توزيع حالات التأهيل <span id="day-label" style="font-size:0.8rem;color:var(--gray-500);">— اليوم</span></h2>
+        </div>
         <div class="card-body">
             <div style="display:flex;gap:20px;justify-content:center;padding:20px 0;flex-wrap:wrap;">
                 <div style="text-align:center;">
-                    <div style="font-size:2.5rem;font-weight:800;color:var(--success);">{{ progressing }}</div>
+                    <div id="cnt-progressing" style="font-size:2.5rem;font-weight:800;color:var(--success);">{{ progressing }}</div>
                     <div class="badge badge-success" style="margin-top:8px;">تقدّم مستقر</div>
                 </div>
                 <div style="text-align:center;">
-                    <div style="font-size:2.5rem;font-weight:800;color:var(--warning);">{{ stable }}</div>
+                    <div id="cnt-stable" style="font-size:2.5rem;font-weight:800;color:var(--warning);">{{ stable }}</div>
                     <div class="badge badge-warning" style="margin-top:8px;">ثابت</div>
                 </div>
                 <div style="text-align:center;">
-                    <div style="font-size:2.5rem;font-weight:800;color:var(--danger);">{{ regressing }}</div>
+                    <div id="cnt-regressing" style="font-size:2.5rem;font-weight:800;color:var(--danger);">{{ regressing }}</div>
                     <div class="badge badge-danger" style="margin-top:8px;">تراجع</div>
                 </div>
             </div>
@@ -86,44 +114,36 @@
     </div>
 
     <div class="card">
-        <div class="card-header"><h2>متوسط المحاور اليوم</h2></div>
+        <div class="card-header"><h2>متوسط المحاور <span id="axis-day-label" style="font-size:0.8rem;color:var(--gray-500);">— اليوم</span></h2></div>
         <div class="card-body">
             {% with med=axis_averages.medical|default:0 beh=axis_averages.behavioral|default:0 skl=axis_averages.skill|default:0 soc=axis_averages.social|default:0 %}
             <div style="margin-bottom:14px;">
                 <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
                     <span>الطبي والنفسي (40%)</span>
-                    <strong>{{ med|floatformat:1 }}%</strong>
+                    <strong id="ax-medical">{{ med|floatformat:1 }}%</strong>
                 </div>
-                <div class="progress-bar">
-                    <div class="fill {% if med >= 60 %}green{% elif med >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ med|floatformat:0 }}%;"></div>
-                </div>
+                <div class="progress-bar"><div id="pb-medical" class="fill {% if med >= 60 %}green{% elif med >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ med|floatformat:0 }}%;transition:width .4s;"></div></div>
             </div>
             <div style="margin-bottom:14px;">
                 <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
                     <span>السلوكي والانضباطي (20%)</span>
-                    <strong>{{ beh|floatformat:1 }}%</strong>
+                    <strong id="ax-behavioral">{{ beh|floatformat:1 }}%</strong>
                 </div>
-                <div class="progress-bar">
-                    <div class="fill {% if beh >= 60 %}green{% elif beh >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ beh|floatformat:0 }}%;"></div>
-                </div>
+                <div class="progress-bar"><div id="pb-behavioral" class="fill {% if beh >= 60 %}green{% elif beh >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ beh|floatformat:0 }}%;transition:width .4s;"></div></div>
             </div>
             <div style="margin-bottom:14px;">
                 <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
                     <span>المهاري والتقني (20%)</span>
-                    <strong>{{ skl|floatformat:1 }}%</strong>
+                    <strong id="ax-skill">{{ skl|floatformat:1 }}%</strong>
                 </div>
-                <div class="progress-bar">
-                    <div class="fill {% if skl >= 60 %}green{% elif skl >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ skl|floatformat:0 }}%;"></div>
-                </div>
+                <div class="progress-bar"><div id="pb-skill" class="fill {% if skl >= 60 %}green{% elif skl >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ skl|floatformat:0 }}%;transition:width .4s;"></div></div>
             </div>
             <div>
                 <div style="display:flex;justify-content:space-between;font-size:0.85rem;margin-bottom:4px;">
                     <span>الاجتماعي والروحي (20%)</span>
-                    <strong>{{ soc|floatformat:1 }}%</strong>
+                    <strong id="ax-social">{{ soc|floatformat:1 }}%</strong>
                 </div>
-                <div class="progress-bar">
-                    <div class="fill {% if soc >= 60 %}green{% elif soc >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ soc|floatformat:0 }}%;"></div>
-                </div>
+                <div class="progress-bar"><div id="pb-social" class="fill {% if soc >= 60 %}green{% elif soc >= 40 %}yellow{% else %}red{% endif %}" style="width:{{ soc|floatformat:0 }}%;transition:width .4s;"></div></div>
             </div>
             {% endwith %}
         </div>
@@ -209,4 +229,51 @@
         </table>
     </div>
 </div>
+
+<script>
+var dayData = {
+    today: {
+        progressing: {{ progressing }},
+        stable: {{ stable }},
+        regressing: {{ regressing }},
+        avg: {{ avg_score|stringformat:".1f" }},
+        medical: {{ axis_averages.medical|default:0|stringformat:".1f" }},
+        behavioral: {{ axis_averages.behavioral|default:0|stringformat:".1f" }},
+        skill: {{ axis_averages.skill|default:0|stringformat:".1f" }},
+        social: {{ axis_averages.social|default:0|stringformat:".1f" }},
+        label: "اليوم"
+    },
+    yesterday: {
+        progressing: {{ progressing_y }},
+        stable: {{ stable_y }},
+        regressing: {{ regressing_y }},
+        avg: {{ avg_score_y|stringformat:".1f" }},
+        medical: {{ axis_averages_y.medical|default:0|stringformat:".1f" }},
+        behavioral: {{ axis_averages_y.behavioral|default:0|stringformat:".1f" }},
+        skill: {{ axis_averages_y.skill|default:0|stringformat:".1f" }},
+        social: {{ axis_averages_y.social|default:0|stringformat:".1f" }},
+        label: "أمس"
+    }
+};
+function colorClass(v) { return v >= 60 ? 'green' : v >= 40 ? 'yellow' : 'red'; }
+function switchDay(day) {
+    var d = dayData[day];
+    document.getElementById('cnt-progressing').textContent = d.progressing;
+    document.getElementById('cnt-stable').textContent = d.stable;
+    document.getElementById('cnt-regressing').textContent = d.regressing;
+    document.getElementById('avg-score-display').textContent = d.avg + '%';
+    document.getElementById('day-label').textContent = '— ' + d.label;
+    document.getElementById('axis-day-label').textContent = '— ' + d.label;
+    var axes = ['medical','behavioral','skill','social'];
+    axes.forEach(function(a) {
+        var v = parseFloat(d[a]);
+        document.getElementById('ax-' + a).textContent = v.toFixed(1) + '%';
+        var pb = document.getElementById('pb-' + a);
+        pb.style.width = Math.min(v, 100) + '%';
+        pb.className = 'fill ' + colorClass(v);
+    });
+    document.getElementById('btn-today').className = day === 'today' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+    document.getElementById('btn-yesterday').className = day === 'yesterday' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+}
+</script>
 {% endblock %}

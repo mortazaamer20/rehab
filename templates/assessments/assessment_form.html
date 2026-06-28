@@ -29,6 +29,10 @@
                     {{ form.date }}{{ form.date.errors }}
                 </div>
             </div>
+
+            <!-- #9: Existing assessment warning (populated via JS fetch) -->
+            <div id="existing-assessment-warning"></div>
+
             <div class="form-group">
                 <label for="id_notes">ملاحظات عامة</label>
                 {{ form.notes }}
@@ -39,21 +43,21 @@
 
     {% if not activities and not clinics %}
     <div class="card" style="margin-bottom:20px;"><div class="card-body">
-        <p style="color:var(--gray-500);text-align:center;padding:20px;">لا توجد أنشطة أو عيادات ضمن صلاحياتك. راجع مدير النظام لتعيين نشاطك.</p>
+        <p style="color:var(--gray-500);text-align:center;padding:20px;">لا توجد أنشطة أو عيادات ضمن صلاحياتك أو مصفوفة هذا المستفيد. راجع مدير النظام.</p>
     </div></div>
     {% endif %}
 
     {% regroup activities by center as center_activities %}
     {% for group in center_activities %}
     <div class="card" style="margin-bottom:20px;">
-        <div class="accordion-header" onclick="var body=this.nextElementSibling;body.classList.toggle('open');var icon=this.querySelector('.accordion-icon');icon.classList.toggle('bi-chevron-down');icon.classList.toggle('bi-chevron-up');">
+        <div class="accordion-header">
             <span><i class="bi bi-building" style="color:var(--primary);margin-left:8px;"></i><strong>{{ group.grouper.name }}</strong> - الأنشطة ({{ group.list|length }})</span>
             <i class="bi bi-chevron-up accordion-icon"></i>
         </div>
         <div class="accordion-body open">
             {% for activity in group.list %}
             {% with act_pk=activity.pk|stringformat:"s" %}
-            <div class="entry-block">
+            <div class="entry-block" data-activity-id="{{ activity.pk }}">
                 <h4 class="entry-title">{{ activity.name }}</h4>
 
                 {% if general_fields %}
@@ -70,9 +74,10 @@
                 </div>
                 {% endif %}
 
+                <!-- #13: Activity-specific fields (hidden on unexcused absence) -->
                 {% if activity.fields.all %}
-                <div class="entry-sub">تقييم النشاط</div>
-                <div class="form-grid">
+                <div class="entry-sub activity-specific-fields">تقييم النشاط</div>
+                <div class="form-grid activity-specific-fields">
                     {% for field in activity.fields.all %}
                     <div class="form-group">
                         <label>{{ field.name }}{% if field.is_required %} <span style="color:var(--danger);">*</span>{% endif %}</label>
@@ -84,7 +89,7 @@
                 </div>
                 {% endif %}
 
-                <div class="form-group">
+                <div class="form-group activity-specific-fields">
                     <label>ملاحظات</label>
                     <textarea name="activity_{{ activity.pk }}_notes" class="form-input" rows="1"></textarea>
                 </div>
@@ -98,7 +103,7 @@
     {% regroup clinics by center as center_clinics %}
     {% for group in center_clinics %}
     <div class="card" style="margin-bottom:20px;">
-        <div class="accordion-header" onclick="var body=this.nextElementSibling;body.classList.toggle('open');var icon=this.querySelector('.accordion-icon');icon.classList.toggle('bi-chevron-down');icon.classList.toggle('bi-chevron-up');">
+        <div class="accordion-header">
             <span><i class="bi bi-hospital" style="color:var(--success);margin-left:8px;"></i><strong>{{ group.grouper.name }}</strong> - العيادات ({{ group.list|length }})</span>
             <i class="bi bi-chevron-up accordion-icon"></i>
         </div>
@@ -128,7 +133,6 @@
     </div>
     {% endfor %}
 
-    <!-- مساحة فارغة لمنع تداخل شريط الحفظ مع آخر البطاقة -->
     <div style="height:16px;"></div>
 </form>
 
@@ -175,7 +179,7 @@
 </script>
 {% endif %}
 
-<!-- دقائق التأخير: يعمل بعد populate لقراءة القيم المعبّأة -->
+<!-- دقائق التأخير: يعمل بعد populate -->
 <script>
 (function() {
     var existingData = {};
@@ -216,9 +220,82 @@
 })();
 </script>
 
+<!-- #13: Unexcused absence — disable activity-specific fields -->
+<script>
+(function() {
+    document.querySelectorAll('select[name*="___g_"]').forEach(function(sel) {
+        var hasAbsenceOption = Array.from(sel.options).some(function(o) {
+            return o.value.indexOf('بدون عذر') !== -1;
+        });
+        if (!hasAbsenceOption) return;
+
+        function update() {
+            var isUnexcused = sel.value.indexOf('بدون عذر') !== -1;
+            var entryBlock = sel.closest('.entry-block');
+            if (!entryBlock) return;
+            entryBlock.querySelectorAll('.activity-specific-fields').forEach(function(el) {
+                el.style.opacity = isUnexcused ? '0.4' : '';
+                el.querySelectorAll('input, select, textarea').forEach(function(f) {
+                    f.disabled = isUnexcused;
+                    if (isUnexcused) f.value = '';
+                });
+            });
+        }
+        sel.addEventListener('change', update);
+        update();
+    });
+})();
+</script>
+
+<!-- #9: Check for existing assessment when beneficiary or date changes -->
+<script>
+(function() {
+    var benSel = document.getElementById('{{ form.beneficiary.id_for_label }}');
+    var dateSel = document.getElementById('{{ form.date.id_for_label }}');
+    var warningDiv = document.getElementById('existing-assessment-warning');
+    {% if assessment_pk %}
+    var currentPk = '{{ assessment_pk }}';
+    {% else %}
+    var currentPk = '';
+    {% endif %}
+
+    function check() {
+        if (!warningDiv) return;
+        var benId = benSel ? benSel.value : '';
+        var dateVal = dateSel ? dateSel.value : '';
+        if (!benId || !dateVal) { warningDiv.innerHTML = ''; return; }
+        var url = '{% url "assessments:check_existing" %}?beneficiary=' + benId + '&date=' + dateVal + '&current=' + currentPk;
+        fetch(url)
+            .then(function(r) { return r.text(); })
+            .then(function(html) { warningDiv.innerHTML = html; });
+    }
+
+    if (dateSel) dateSel.addEventListener('change', check);
+
+    {% if not editing %}
+    // When beneficiary changes on a new assessment, reload the page so the server
+    // can filter enrolled activities for the newly-selected beneficiary.
+    if (benSel) {
+        benSel.addEventListener('change', function() {
+            var pk = this.value;
+            if (pk) {
+                window.location.href = '{% url "assessments:create" %}?beneficiary=' + pk;
+            } else {
+                window.location.href = '{% url "assessments:create" %}';
+            }
+        });
+    }
+    {% else %}
+    // In edit mode don't redirect — just check for duplicate date
+    if (benSel) benSel.addEventListener('change', check);
+    check();
+    {% endif %}
+})();
+</script>
+
 {% if not editing %}
 <script>
-// حفظ تلقائي للمسودة في المتصفح (localStorage) لحماية الإدخال من الفقد
+// حفظ تلقائي للمسودة في المتصفح (localStorage)
 (function() {
     var form = document.getElementById('assessment-form');
     var bar = document.getElementById('draft-bar');
@@ -256,7 +333,6 @@
         });
     }
 
-    // أظهر شريط الاستعادة إن وُجدت مسودة سابقة
     var raw = null;
     try { raw = localStorage.getItem(KEY); } catch (e) {}
     if (raw) {
@@ -276,14 +352,12 @@
         } catch (e) {}
     }
 
-    // احفظ المسودة عند كل تعديل (مع تأخير بسيط)
     var timer = null;
     form.addEventListener('input', function() {
         clearTimeout(timer);
         timer = setTimeout(save, 600);
     });
 
-    // عند الإرسال الناجح: امسح المسودة
     form.addEventListener('submit', function() {
         try { localStorage.removeItem(KEY); } catch (e) {}
     });

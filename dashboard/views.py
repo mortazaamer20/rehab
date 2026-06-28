@@ -37,6 +37,7 @@ def dashboard_home(request):
             return fallback
         return render(request, "components/no_permissions.html", status=403)
     today = date.today()
+    yesterday = today - timedelta(days=1)
     active_beneficiaries = Beneficiary.objects.filter(status="active").count()
     total_beneficiaries = Beneficiary.objects.count()
 
@@ -50,6 +51,19 @@ def dashboard_home(request):
     progressing = today_indices.filter(status="progressing").count()
     stable = today_indices.filter(status="stable").count()
     regressing = today_indices.filter(status="regressing").count()
+
+    # #8: Yesterday data for toggle
+    yesterday_indices = RehabilitationIndex.objects.filter(assessment__date=yesterday)
+    progressing_y = yesterday_indices.filter(status="progressing").count()
+    stable_y = yesterday_indices.filter(status="stable").count()
+    regressing_y = yesterday_indices.filter(status="regressing").count()
+    avg_score_y = round(float(yesterday_indices.aggregate(avg=Avg("total_score"))["avg"] or 0.0), 1)
+    axis_averages_y = yesterday_indices.aggregate(
+        medical=Avg("medical_psychological_score"),
+        behavioral=Avg("behavioral_score"),
+        skill=Avg("skill_technical_score"),
+        social=Avg("social_spiritual_score"),
+    )
 
     recent_assessments = DailyAssessment.objects.select_related(
         "beneficiary", "rehab_index"
@@ -78,15 +92,23 @@ def dashboard_home(request):
         .order_by("full_name")[:15]
     )
 
+    # #7: Regression warnings — today (red) and yesterday (orange) separately
     regressing_today = (
         DailyAssessment.objects
         .filter(date=today, rehab_index__status="regressing")
         .select_related("beneficiary", "rehab_index")
         .order_by("beneficiary__full_name")
     )
+    regressing_yesterday = (
+        DailyAssessment.objects
+        .filter(date=yesterday, rehab_index__status="regressing")
+        .select_related("beneficiary", "rehab_index")
+        .order_by("beneficiary__full_name")
+    )
 
     return render(request, "dashboard/home.html", {
         "today": today,
+        "yesterday": yesterday,
         "active_beneficiaries": active_beneficiaries,
         "total_beneficiaries": total_beneficiaries,
         "today_count": today_count,
@@ -95,11 +117,17 @@ def dashboard_home(request):
         "progressing": progressing,
         "stable": stable,
         "regressing": regressing,
+        "progressing_y": progressing_y,
+        "stable_y": stable_y,
+        "regressing_y": regressing_y,
+        "avg_score_y": avg_score_y,
+        "axis_averages_y": axis_averages_y,
         "recent_assessments": recent_assessments,
         "weekly_avg": list(weekly_avg),
         "axis_averages": axis_averages,
         "pending_beneficiaries": pending_beneficiaries,
         "regressing_today": regressing_today,
+        "regressing_yesterday": regressing_yesterday,
     })
 
 

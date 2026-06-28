@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% load perm_tags %}
 {% block title %}الحقول العامة للاستمارة{% endblock %}
 {% block page_title %}الحقول العامة للاستمارة اليومية{% endblock %}
-{% block nav_centers %}active{% endblock %}
+{% block nav_general_fields %}active{% endblock %}
 {% block topbar_actions %}
 {% if user|can_add:"settings" %}
 <a href="{% url 'centers:general_field_create' %}" class="btn btn-primary btn-sm"><i class="bi bi-plus-lg"></i> حقل جديد</a>

@@ -86,7 +86,7 @@
     <div class="card-header"><h2>أداء المستفيدين</h2></div>
     <div class="table-container">
         <table>
-            <thead><tr><th>#</th><th>الاسم</th><th>المرجعي</th><th>المتوسط</th><th>التقييمات</th><th>الطبي</th><th>السلوكي</th><th>المهاري</th><th>الاجتماعي</th></tr></thead>
+            <thead><tr><th>#</th><th>الاسم</th><th>المرجعي</th><th>المتوسط</th><th>التقييمات</th><th>الحالة الأخيرة</th><th>الطبي</th><th>السلوكي</th><th>المهاري</th><th>الاجتماعي</th></tr></thead>
             <tbody>
             {% for p in per_beneficiary %}
             <tr>
@@ -100,6 +100,12 @@
                     </div>
                 </td>
                 <td>{{ p.sessions }}</td>
+                <td>
+                    {% if p.latest_status == "progressing" %}<span class="badge badge-success">تقدّم</span>
+                    {% elif p.latest_status == "stable" %}<span class="badge badge-warning">ثابت</span>
+                    {% elif p.latest_status == "regressing" %}<span class="badge badge-danger">تراجع</span>
+                    {% else %}—{% endif %}
+                </td>
                 <td>{{ p.avg_medical|floatformat:1 }}%</td>
                 <td>{{ p.avg_behavioral|floatformat:1 }}%</td>
                 <td>{{ p.avg_skill|floatformat:1 }}%</td>

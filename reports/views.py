@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.shortcuts import render, get_object_or_404
 from django.http import HttpResponse
-from django.db.models import Avg, Count, Q, Min, Max, F
+from django.db.models import Avg, Count, Q, Min, Max, F, Subquery, OuterRef, CharField
 
 from accounts.views import require_perm
 from beneficiaries.models import Beneficiary
@@ -169,6 +169,10 @@ def group_report(request):
 
     status_distribution = qs.values("status").annotate(count=Count("id")).order_by("status")
 
+    latest_status_sq = RehabilitationIndex.objects.filter(
+        assessment__beneficiary=OuterRef("assessment__beneficiary")
+    ).order_by("-assessment__date").values("status")[:1]
+
     per_beneficiary = qs.values(
         "assessment__beneficiary__full_name",
         "assessment__beneficiary__ref_number",
@@ -176,7 +180,7 @@ def group_report(request):
     ).annotate(
         avg_score=Avg("total_score"),
         sessions=Count("id"),
-        latest_status=Max("status"),
+        latest_status=Subquery(latest_status_sq, output_field=CharField()),
         avg_medical=Avg("medical_psychological_score"),
         avg_behavioral=Avg("behavioral_score"),
         avg_skill=Avg("skill_technical_score"),

@@ -58,7 +58,29 @@
                     {% else %}<span class="badge badge-danger">حُذف</span>{% endif %}
                 </td>
                 <td>{{ entry.performed_by.full_name|default:"—" }}</td>
-                <td style="font-size:0.82rem;color:var(--gray-600);">{{ entry.detail|default:"—" }}</td>
+                <td style="font-size:0.82rem;color:var(--gray-600);">
+                    {% if entry.detail_text %}{{ entry.detail_text }}{% elif not entry.before_data and not entry.after_data %}{{ entry.detail|default:"—" }}{% endif %}
+                    {% if entry.before_data or entry.after_data %}
+                    <div style="margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;">
+                        {% if entry.before_data %}
+                        <div style="background:var(--gray-100);border-radius:6px;padding:4px 8px;font-size:0.78rem;">
+                            <span style="color:var(--gray-500);">قبل:</span>
+                            كلي <strong>{{ entry.before_data.total }}%</strong>
+                            | طبي {{ entry.before_data.medical }}%
+                            | سلوكي {{ entry.before_data.behavioral }}%
+                        </div>
+                        {% endif %}
+                        {% if entry.after_data %}
+                        <div style="background:var(--primary-50);border-radius:6px;padding:4px 8px;font-size:0.78rem;">
+                            <span style="color:var(--primary);">بعد:</span>
+                            كلي <strong>{{ entry.after_data.total }}%</strong>
+                            | طبي {{ entry.after_data.medical }}%
+                            | سلوكي {{ entry.after_data.behavioral }}%
+                        </div>
+                        {% endif %}
+                    </div>
+                    {% endif %}
+                </td>
                 <td>
                     {% if entry.assessment_id %}
                     <a href="{% url 'assessments:detail' entry.assessment_id %}" class="btn btn-outline btn-sm"><i class="bi bi-eye"></i></a>

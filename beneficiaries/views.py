@@ -57,6 +57,10 @@ def beneficiary_create(request):
 @require_perm("beneficiaries", "edit")
 def beneficiary_edit(request, pk):
     b = get_object_or_404(Beneficiary, pk=pk)
+    # #10: Block non-admins from editing discharged/suspended beneficiaries
+    if b.status in ("discharged", "suspended") and not request.user.is_superuser:
+        messages.error(request, "لا يمكن تعديل بيانات مستفيد خرج أو معلّق. تواصل مع المدير.")
+        return redirect("beneficiaries:detail", pk=b.pk)
     form = BeneficiaryForm(request.POST or None, request.FILES or None, instance=b)
     if request.method == "POST" and form.is_valid():
         form.save()
@@ -68,6 +72,10 @@ def beneficiary_edit(request, pk):
 @require_perm("beneficiaries", "delete")
 def beneficiary_delete(request, pk):
     b = get_object_or_404(Beneficiary, pk=pk)
+    # #10: Block non-admins from deleting discharged/suspended beneficiaries
+    if b.status in ("discharged", "suspended") and not request.user.is_superuser:
+        messages.error(request, "لا يمكن حذف مستفيد خرج أو معلّق.")
+        return redirect("beneficiaries:detail", pk=b.pk)
     if request.method == "POST":
         b.delete()
         messages.success(request, "تم حذف المستفيد")

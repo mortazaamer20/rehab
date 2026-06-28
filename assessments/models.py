@@ -161,6 +161,10 @@ class RehabilitationIndex(models.Model):
         }
 
         for rec in activity_records:
+            attendance = (rec.general_data or {}).get("attendance", "")
+            # #12: Excused absence — don't penalize (skip entirely from calculation)
+            if attendance and "بعذر" in attendance:
+                continue
             axis = rec.activity.center.axis
             if axis in axis_scores:
                 axis_scores[axis].append(min(rec.percentage, 100.0))

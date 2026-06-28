@@ -5,6 +5,8 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.http import HttpResponse, JsonResponse
+from django.urls import reverse
 
 from accounts.views import require_perm
 from beneficiaries.models import Beneficiary
@@ -13,7 +15,16 @@ from .models import DailyAssessment, ActivityRecord, ClinicRecord, Rehabilitatio
 from .forms import DailyAssessmentForm
 
 
-def _log(assessment, action, user, detail=""):
+def _log(assessment, action, user, detail="", before=None, after=None):
+    if before is not None or after is not None:
+        d = {}
+        if detail:
+            d["text"] = detail
+        if before is not None:
+            d["before"] = before
+        if after is not None:
+            d["after"] = after
+        detail = json.dumps(d, ensure_ascii=False)
     AssessmentAuditLog.objects.create(
         assessment=assessment if action != "deleted" else None,
         beneficiary_name=assessment.beneficiary.full_name,
@@ -63,13 +74,29 @@ def assessment_create(request):
     form.fields["beneficiary"].queryset = Beneficiary.objects.filter(status="active")
 
     activities = _scoped_activities(request.user)
+    # #1: Filter to enrolled activities when beneficiary is known
+    if beneficiary_id:
+        try:
+            ben = Beneficiary.objects.get(pk=beneficiary_id)
+            enrolled_ids = set(ben.enrolled_activities.values_list("pk", flat=True))
+            if enrolled_ids:
+                activities = activities.filter(pk__in=enrolled_ids)
+        except Beneficiary.DoesNotExist:
+            pass
+
     clinics = _scoped_clinics(request.user)
     general_fields = list(_general_fields())
 
     if request.method == "POST" and form.is_valid():
-        # مُجمِّع اليوم: يُنشأ مرة واحدة لكل مستفيد+تاريخ ويُشارَك بين المسؤولين
+        beneficiary = form.cleaned_data["beneficiary"]
+
+        # #10: Block non-admins from adding assessment for discharged/suspended beneficiaries
+        if beneficiary.status in ("discharged", "suspended") and not request.user.is_superuser:
+            messages.error(request, f"لا يمكن إضافة تقييم لمستفيد في حالة {beneficiary.get_status_display()}.")
+            return redirect("beneficiaries:detail", pk=beneficiary.pk)
+
         assessment, created = DailyAssessment.objects.get_or_create(
-            beneficiary=form.cleaned_data["beneficiary"],
+            beneficiary=beneficiary,
             date=form.cleaned_data["date"],
             defaults={"assessed_by": request.user, "notes": form.cleaned_data.get("notes", "")},
         )
@@ -87,25 +114,45 @@ def assessment_create(request):
         messages.success(request, f"تم حفظ التقييم - مؤشر التأهيل: {rehab_index.total_score}%")
         return redirect("assessments:detail", pk=assessment.pk)
 
+    # Pass protected_beneficiary flag for warning banner in form
+    protected = False
+    if beneficiary_id:
+        try:
+            _b = Beneficiary.objects.get(pk=beneficiary_id)
+            protected = _b.status in ("discharged", "suspended")
+        except Beneficiary.DoesNotExist:
+            pass
+
     return render(request, "assessments/assessment_form.html", {
         "form": form, "activities": activities, "clinics": clinics,
         "general_fields": general_fields, "title": "تقييم يومي جديد",
+        "protected_beneficiary": protected,
     })
 
 
 @require_perm("assessments", "edit")
 def assessment_edit(request, pk):
     assessment = get_object_or_404(DailyAssessment, pk=pk)
+
+    # #10: Block non-admins from editing assessment for discharged/suspended beneficiaries
+    if assessment.beneficiary.status in ("discharged", "suspended") and not request.user.is_superuser:
+        messages.error(request, "لا يمكن تعديل تقييم لمستفيد خرج أو معلّق. تواصل مع المدير.")
+        return redirect("assessments:detail", pk=assessment.pk)
+
     form = DailyAssessmentForm(request.POST or None, instance=assessment)
     form.fields["beneficiary"].queryset = Beneficiary.objects.filter(
         Q(status="active") | Q(pk=assessment.beneficiary_id)
     )
 
     activities = _scoped_activities(request.user)
+    # #1: Filter to enrolled activities for this beneficiary
+    enrolled_ids = set(assessment.beneficiary.enrolled_activities.values_list("pk", flat=True))
+    if enrolled_ids:
+        activities = activities.filter(pk__in=enrolled_ids)
+
     clinics = _scoped_clinics(request.user)
     general_fields = list(_general_fields())
 
-    # عبّئ بيانات السجلات الموجودة (ضمن نطاق المستخدم فقط)
     accessible_activity_ids = set(activities.values_list("pk", flat=True))
     accessible_clinic_ids = set(clinics.values_list("pk", flat=True))
 
@@ -128,16 +175,36 @@ def assessment_edit(request, pk):
         existing_clinic_data[rec.clinic_id] = data
 
     if request.method == "POST" and form.is_valid():
-        form.save()
+        # #11: Capture scores before edit
+        before_data = None
+        try:
+            old_idx = assessment.rehab_index
+            before_data = {
+                "total": round(float(old_idx.total_score), 1),
+                "medical": round(float(old_idx.medical_psychological_score), 1),
+                "behavioral": round(float(old_idx.behavioral_score), 1),
+                "skill": round(float(old_idx.skill_technical_score), 1),
+                "social": round(float(old_idx.social_spiritual_score), 1),
+            }
+        except Exception:
+            pass
 
+        form.save()
         _save_activity_records(request, assessment, activities, general_fields)
         _save_clinic_records(request, assessment, clinics)
 
         rehab_index, _ = RehabilitationIndex.objects.get_or_create(assessment=assessment)
         rehab_index.calculate()
 
-        _log(assessment, "edited", request.user,
-             detail=f"ملاحظات: {assessment.notes[:80]}" if assessment.notes else "")
+        # #11: Capture scores after edit
+        after_data = {
+            "total": round(float(rehab_index.total_score), 1),
+            "medical": round(float(rehab_index.medical_psychological_score), 1),
+            "behavioral": round(float(rehab_index.behavioral_score), 1),
+            "skill": round(float(rehab_index.skill_technical_score), 1),
+            "social": round(float(rehab_index.social_spiritual_score), 1),
+        }
+        _log(assessment, "edited", request.user, before=before_data, after=after_data)
         messages.success(request, "تم تحديث التقييم")
         return redirect("assessments:detail", pk=assessment.pk)
 
@@ -146,6 +213,8 @@ def assessment_edit(request, pk):
         "general_fields": general_fields, "title": "تعديل التقييم", "editing": True,
         "existing_activity_data": json.dumps({str(k): v for k, v in existing_activity_data.items()}),
         "existing_clinic_data": json.dumps({str(k): v for k, v in existing_clinic_data.items()}),
+        "assessment_pk": assessment.pk,
+        "assessment_date": assessment.date.isoformat(),
     })
 
 
@@ -193,6 +262,12 @@ def assessment_detail(request, pk):
 @require_perm("assessments", "delete")
 def assessment_delete(request, pk):
     assessment = get_object_or_404(DailyAssessment, pk=pk)
+
+    # #10: Block non-admins from deleting for discharged/suspended beneficiaries
+    if assessment.beneficiary.status in ("discharged", "suspended") and not request.user.is_superuser:
+        messages.error(request, "لا يمكن حذف تقييم لمستفيد خرج أو معلّق.")
+        return redirect("assessments:detail", pk=assessment.pk)
+
     if request.method == "POST":
         _log(assessment, "deleted", request.user)
         assessment.delete()
@@ -202,7 +277,6 @@ def assessment_delete(request, pk):
 
 
 def _general_score(request, prefix, general_fields):
-    """يحسب درجة الحالة العامة (0-100) من الحقول العامة المُدخلة، ويعيد (data, score, has)."""
     data = {}
     total = 0.0
     total_max = 0.0
@@ -251,14 +325,38 @@ def _save_activity_records(request, assessment, activities, general_fields, prun
             general_data["late_minutes"] = late_minutes
             has_general = True
         notes = request.POST.get(prefix + "notes", "").strip()
+
         if not (has_data or has_general or notes):
-            # في وضع التعديل (النموذج مُعبّأ مسبقاً) احذف السجل إن أفرغه المستخدم
             if prune:
                 assessment.activity_records.filter(activity=activity).delete()
             continue
 
+        attendance = general_data.get("attendance", "")
         score_pct = round(total_score / total_max * 100, 2) if total_max > 0 else 0.0
         score_pct = min(score_pct, 100.0)
+
+        # #13: Unexcused absence — clear activity-specific scores, behavioral is 0
+        if attendance and "بدون عذر" in attendance:
+            data = {}
+            score_pct = 0.0
+            behavioral = 0.0
+
+        # #6: Late attendance deduction from behavioral score only
+        elif attendance and "متأخر" in attendance:
+            try:
+                late_mins = int(late_minutes or 0)
+            except (ValueError, TypeError):
+                late_mins = 0
+            if late_mins > 30:
+                deduction = 30.0
+            elif late_mins > 15:
+                deduction = 20.0
+            elif late_mins > 0:
+                deduction = 10.0
+            else:
+                deduction = 0.0
+            behavioral = max(0.0, behavioral - deduction)
+
         ActivityRecord.objects.update_or_create(
             assessment=assessment, activity=activity,
             defaults={
@@ -310,6 +408,44 @@ def _save_clinic_records(request, assessment, clinics, prune=True):
             assessment.clinic_records.filter(clinic=clinic).delete()
 
 
+# #9: Check if a beneficiary already has an assessment on a given date
+@require_perm("assessments", "view")
+def check_existing_assessment(request):
+    beneficiary_id = request.GET.get("beneficiary")
+    assessment_date = request.GET.get("date")
+    current_pk = request.GET.get("current", "")
+    if beneficiary_id and assessment_date:
+        qs = DailyAssessment.objects.filter(beneficiary_id=beneficiary_id, date=assessment_date)
+        if current_pk:
+            try:
+                qs = qs.exclude(pk=int(current_pk))
+            except ValueError:
+                pass
+        existing = qs.select_related("assessed_by").first()
+        if existing:
+            detail_url = reverse("assessments:detail", args=[existing.pk])
+            assessor = existing.assessed_by.full_name if existing.assessed_by else "مستخدم"
+            html = (
+                f'<div style="margin-bottom:12px;padding:10px 14px;border-radius:8px;'
+                f'background:#fef3c7;border:1px solid #d97706;color:#92400e;font-size:0.9rem;">'
+                f'<i class="bi bi-exclamation-triangle" style="margin-left:6px;"></i>'
+                f'يوجد تقييم لهذا المستفيد بتاريخ <strong>{existing.date.strftime("%Y/%m/%d")}</strong> '
+                f'أنشأه <strong>{assessor}</strong>. '
+                f'<a href="{detail_url}" style="color:#92400e;font-weight:bold;text-decoration:underline;">عرض التقييم</a>'
+                f' — ستُضاف سجلاتك تلقائياً إلى التقييم الحالي.</div>'
+            )
+            return HttpResponse(html)
+    return HttpResponse('<div id="existing-assessment-warning"></div>')
+
+
+# #1: JSON endpoint for enrolled activities of a beneficiary
+@require_perm("assessments", "view")
+def beneficiary_enrolled(request, pk):
+    b = get_object_or_404(Beneficiary, pk=pk)
+    enrolled_ids = list(b.enrolled_activities.values_list("pk", flat=True))
+    return JsonResponse({"enrolled_ids": enrolled_ids})
+
+
 @require_perm("assessments", "view")
 def audit_log(request):
     qs = AssessmentAuditLog.objects.select_related("performed_by", "assessment__beneficiary").order_by("-timestamp")
@@ -321,6 +457,24 @@ def audit_log(request):
         qs = qs.filter(action=action_filter)
     paginator = Paginator(qs, 50)
     page_obj = paginator.get_page(request.GET.get("page", 1))
+
+    # #11: Parse JSON detail for before/after data
+    for entry in page_obj:
+        try:
+            d = json.loads(entry.detail or "{}")
+            if isinstance(d, dict) and ("before" in d or "after" in d):
+                entry.detail_text = d.get("text", "")
+                entry.before_data = d.get("before")
+                entry.after_data = d.get("after")
+            else:
+                entry.detail_text = entry.detail
+                entry.before_data = None
+                entry.after_data = None
+        except (json.JSONDecodeError, ValueError):
+            entry.detail_text = entry.detail
+            entry.before_data = None
+            entry.after_data = None
+
     return render(request, "assessments/audit_log.html", {
         "page_obj": page_obj, "q": q, "action_filter": action_filter,
     })

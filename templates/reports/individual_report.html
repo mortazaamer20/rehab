@@ -11,6 +11,37 @@
 </div>
 {% endblock %}
 {% block content %}
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header"><h2>البيانات الشخصية</h2></div>
+    <div class="card-body">
+        <div class="grid-2">
+            <table>
+                <tr><th style="width:130px;">الرقم المرجعي</th><td><strong>{{ b.ref_number }}</strong></td></tr>
+                <tr><th>الاسم الكامل</th><td>{{ b.full_name }}</td></tr>
+                <tr><th>الجنس</th><td>{{ b.get_gender_display }}</td></tr>
+                <tr><th>تاريخ الميلاد</th><td>{{ b.date_of_birth|date:"Y/m/d" }}</td></tr>
+                <tr><th>رقم الهوية</th><td>{{ b.national_id|default:"—" }}</td></tr>
+                <tr><th>الهاتف</th><td>{{ b.phone|default:"—" }}</td></tr>
+            </table>
+            <table>
+                <tr><th style="width:130px;">تاريخ الدخول</th><td>{{ b.admission_date|date:"Y/m/d" }}</td></tr>
+                <tr><th>الحالة</th><td>
+                    {% if b.status == "active" %}<span class="badge badge-success">نشط</span>
+                    {% elif b.status == "discharged" %}<span class="badge badge-gray">خرج</span>
+                    {% elif b.status == "suspended" %}<span class="badge badge-warning">معلّق</span>
+                    {% else %}<span class="badge badge-info">محوّل</span>{% endif %}
+                </td></tr>
+                <tr><th>جهة الطوارئ</th><td>{{ b.emergency_contact|default:"—" }}</td></tr>
+                <tr><th>هاتف الطوارئ</th><td>{{ b.emergency_phone|default:"—" }}</td></tr>
+                <tr><th>العنوان</th><td>{{ b.address|default:"—" }}</td></tr>
+                <tr><th>الفترة</th><td>{{ date_from|default:"الكل" }} — {{ date_to|default:"الكل" }}</td></tr>
+            </table>
+        </div>
+        {% if b.admission_reason %}<div style="margin-top:12px;"><strong>سبب الدخول:</strong> {{ b.admission_reason }}</div>{% endif %}
+        {% if b.medical_history %}<div style="margin-top:8px;"><strong>التاريخ المرضي:</strong> {{ b.medical_history }}</div>{% endif %}
+    </div>
+</div>
+
 {% if stats.count %}
 <div class="stats-grid">
     <div class="stat-card">
