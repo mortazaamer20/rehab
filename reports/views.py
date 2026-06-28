@@ -239,7 +239,7 @@ def period_report(request):
             clinic__center=center,
             assessment__date__gte=date_from, assessment__date__lte=date_to
         ).aggregate(avg=Avg("score"))["avg"]
-        avg_score = a_avg or c_avg or 0
+        avg_score = a_avg if a_avg is not None else (c_avg if c_avg is not None else 0)
         center_performance.append({
             "name": center.name, "axis": center.get_axis_display(),
             "avg_score": round(avg_score, 1) if avg_score else 0,

@@ -169,7 +169,10 @@ class RehabilitationIndex(models.Model):
             if axis in axis_scores:
                 axis_scores[axis].append(min(rec.percentage, 100.0))
             # الحالة العامة لكل جلسة تساهم في المحور السلوكي
-            if rec.behavioral_score:
+            # Unexcused absence sets behavioral_score=0 explicitly — include it so
+            # it penalizes the axis. Skip only when there is genuinely no general data.
+            attendance_is_unexcused = attendance and "بدون عذر" in attendance
+            if attendance_is_unexcused or rec.behavioral_score:
                 axis_scores["behavioral"].append(min(float(rec.behavioral_score), 100.0))
 
         for rec in clinic_records:
