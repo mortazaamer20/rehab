@@ -38,7 +38,7 @@
                     <div class="form-grid">
                         {% for field in f %}
                         {% if field.name != "DELETE" and field.name != "id" %}
-                        <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% endif %}>
+                        <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "is_inverse" %} data-show-for="number,rating,rating10"{% endif %}>
                             <label>{{ field.label }}</label>
                             {{ field }}
                             {{ field.errors }}
@@ -70,7 +70,7 @@
         <div class="form-grid">
             {% for field in formset.empty_form %}
             {% if field.name != "DELETE" and field.name != "id" %}
-            <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% endif %}>
+            <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "is_inverse" %} data-show-for="number,rating,rating10"{% endif %}>
                 <label>{{ field.label }}</label>
                 {{ field }}
             </div>

@@ -314,8 +314,12 @@ def _save_activity_records(request, assessment, activities, general_fields, prun
                 data[field.field_key] = value
                 if field.field_type in ("rating", "rating10", "number"):
                     try:
-                        total_score += float(value)
-                        total_max += float(field.max_score)
+                        fval = float(value)
+                        fmax = float(field.max_score)
+                        # is_inverse: lower value = better outcome (e.g. reaction time, error count)
+                        contribution = (fmax - fval) if field.is_inverse else fval
+                        total_score += max(0.0, contribution)
+                        total_max += fmax
                     except (ValueError, TypeError):
                         pass
 

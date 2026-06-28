@@ -110,6 +110,7 @@ class ActivityField(models.Model):
     choices_text = models.TextField("الخيارات", blank=True, help_text="خيار واحد في كل سطر (لنوع الاختيار)")
     is_required = models.BooleanField("مطلوب", default=True)
     max_score = models.FloatField("الدرجة القصوى", default=5)
+    is_inverse = models.BooleanField("عكسي (أقل = أفضل)", default=False)
     order = models.PositiveIntegerField("الترتيب", default=0)
 
     class Meta:

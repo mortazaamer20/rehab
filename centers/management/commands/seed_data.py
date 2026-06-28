@@ -326,7 +326,7 @@ class Command(BaseCommand):
                     {"name": "الركض", "slug": "running", "fields": [
                         {"name": "المسافة المقطوعة بالكيلومترات", "field_key": "distance_km", "field_type": "number", "max_score": 10},
                         {"name": "الوقت المستغرق لقطع المسافة", "field_key": "time", "field_type": "text", "max_score": 5},
-                        {"name": "معدل ضربات القلب بعد الركض", "field_key": "heart_rate", "field_type": "number", "max_score": 200},
+                        {"name": "معدل ضربات القلب بعد الركض", "field_key": "heart_rate", "field_type": "number", "max_score": 200, "is_inverse": True},
                     ]},
                     {"name": "المصارعة", "slug": "wrestling", "fields": [
                         {"name": "الالتزام بقواعد اللعبة", "field_key": "rules", "field_type": "rating", "max_score": 5},
@@ -351,7 +351,7 @@ class Command(BaseCommand):
                     ]},
                     {"name": "القرآن", "slug": "quran", "fields": [
                         {"name": "السور والآيات المحفوظة اليوم", "field_key": "memorized_today", "field_type": "text", "max_score": 5},
-                        {"name": "عدد الأخطاء في التلاوة والتجويد", "field_key": "error_count", "field_type": "number", "max_score": 10},
+                        {"name": "عدد الأخطاء في التلاوة والتجويد", "field_key": "error_count", "field_type": "number", "max_score": 10, "is_inverse": True},
                         {"name": "الالتزام بالحضور في حلقة الحفظ", "field_key": "attendance", "field_type": "rating", "max_score": 5},
                     ]},
                     {"name": "محو الأمية", "slug": "literacy", "fields": [
@@ -417,7 +417,7 @@ class Command(BaseCommand):
                         {"name": "الوقت المستهلك للوصول للحل الصحيح", "field_key": "solution_time", "field_type": "text"},
                     ]},
                     {"name": "تمارين سرعة الاستجابة", "slug": "reaction-time", "fields": [
-                        {"name": "زمن الفعل بالثانية", "field_key": "reaction_ms", "field_type": "number", "max_score": 1000},
+                        {"name": "زمن الفعل بالثانية", "field_key": "reaction_ms", "field_type": "number", "max_score": 1000, "is_inverse": True},
                         {"name": "دقة الإجابة", "field_key": "accuracy", "field_type": "rating", "max_score": 5},
                     ]},
                     {"name": "تمارين الإدراك المعرفي", "slug": "cognition", "fields": [
@@ -493,6 +493,7 @@ class Command(BaseCommand):
                             "name": fdata["name"],
                             "field_type": fdata["field_type"],
                             "max_score": fdata.get("max_score", 5),
+                            "is_inverse": fdata.get("is_inverse", False),
                             "order": i,
                         }
                     )
