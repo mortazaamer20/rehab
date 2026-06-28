@@ -123,7 +123,10 @@ SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = "DENY"
 
-if not DEBUG:
+# Set DJANGO_HTTPS=True only when the site is behind a real SSL terminator.
+# Leave False for local-network HTTP deployments.
+HTTPS_ENABLED = os.environ.get("DJANGO_HTTPS", "False").lower() in ("true", "1", "yes")
+if HTTPS_ENABLED:
     SECURE_SSL_REDIRECT = True
     SECURE_HSTS_SECONDS = 31536000
     SECURE_HSTS_INCLUDE_SUBDOMAINS = True

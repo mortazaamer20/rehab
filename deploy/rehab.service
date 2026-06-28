@@ -1,0 +1,20 @@
+[Unit]
+Description=Rehab Center - Gunicorn
+After=network.target
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/rehab
+EnvironmentFile=/var/www/rehab/.env
+ExecStart=/var/www/rehab/venv/bin/gunicorn rehab_center.wsgi \
+    --workers 3 \
+    --bind 127.0.0.1:8000 \
+    --timeout 120 \
+    --access-logfile /var/www/rehab/logs/gunicorn_access.log \
+    --error-logfile /var/www/rehab/logs/gunicorn_error.log
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
