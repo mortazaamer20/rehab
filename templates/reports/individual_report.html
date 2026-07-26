@@ -25,11 +25,20 @@
             </table>
             <table>
                 <tr><th style="width:130px;">تاريخ الدخول</th><td>{{ b.admission_date|date:"Y/m/d" }}</td></tr>
+                <tr><th>نوع الدخول</th><td>{{ b.get_admission_type_display }}</td></tr>
+                <tr><th>نوع المستفيد</th><td>{{ b.get_beneficiary_type_display }}</td></tr>
                 <tr><th>الحالة</th><td>
                     {% if b.status == "active" %}<span class="badge badge-success">نشط</span>
                     {% elif b.status == "discharged" %}<span class="badge badge-gray">خرج</span>
                     {% elif b.status == "suspended" %}<span class="badge badge-warning">معلّق</span>
                     {% else %}<span class="badge badge-info">محوّل</span>{% endif %}
+                    {% if b.is_extended %}
+                    {% if b.extension_expired %}
+                    <span class="badge badge-danger" title="التمديد انتهى بتاريخ {{ b.extension_until|date:'Y/m/d' }} ويحتاج مراجعة" style="margin-right:6px;">تمديد منتهي</span>
+                    {% else %}
+                    <span class="badge badge-warning" title="ممدد حتى {{ b.extension_until|date:'Y/m/d' }}" style="margin-right:6px;">تمديد حتى {{ b.extension_until|date:"Y/m/d" }}</span>
+                    {% endif %}
+                    {% endif %}
                 </td></tr>
                 <tr><th>جهة الطوارئ</th><td>{{ b.emergency_contact|default:"—" }}</td></tr>
                 <tr><th>هاتف الطوارئ</th><td>{{ b.emergency_phone|default:"—" }}</td></tr>

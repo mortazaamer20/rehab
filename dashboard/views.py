@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.shortcuts import render, redirect
 from django.contrib.auth.decorators import login_required
 from django.db.models import Avg, Count, Q
+from django.urls import reverse
 
 from accounts.views import require_perm
 from beneficiaries.models import Beneficiary
@@ -43,7 +44,24 @@ def dashboard_home(request):
 
     today_assessments = DailyAssessment.objects.filter(date=today)
     today_count = today_assessments.count()
-    pending_count = active_beneficiaries - today_count
+
+    # Derive pending_count from the same "currently active AND not assessed today"
+    # queryset used for pending_beneficiaries below, instead of the separate
+    # `active_beneficiaries - today_count` subtraction. The subtraction could diverge:
+    # today_count includes assessments for beneficiaries who were active when assessed
+    # but have since changed status (e.g. discharged later the same day), so
+    # active_beneficiaries - today_count could undercount pending — even reaching 0
+    # while pending_beneficiaries still lists someone truly unassessed.
+    assessed_today_ids = set(
+        DailyAssessment.objects.filter(date=today).values_list("beneficiary_id", flat=True)
+    )
+    pending_qs = (
+        Beneficiary.objects.filter(status="active")
+        .exclude(pk__in=assessed_today_ids)
+        .order_by("full_name")
+    )
+    pending_count = pending_qs.count()
+    pending_beneficiaries = pending_qs[:15]
 
     today_indices = RehabilitationIndex.objects.filter(assessment__date=today)
     avg_score = today_indices.aggregate(avg=Avg("total_score"))["avg"] or 0
@@ -83,14 +101,41 @@ def dashboard_home(request):
         social=Avg("social_spiritual_score"),
     )
 
-    assessed_today_ids = set(
-        DailyAssessment.objects.filter(date=today).values_list("beneficiary_id", flat=True)
+    # Extensions that have run past their own end date and still need the admin to
+    # either extend again or clear the flag — surfaced the same way regression
+    # warnings are, so a stale extension doesn't just sit silently on a profile page.
+    expired_extensions = (
+        Beneficiary.objects.filter(is_extended=True, extension_until__lt=today)
+        .order_by("extension_until")
     )
-    pending_beneficiaries = (
-        Beneficiary.objects.filter(status="active")
-        .exclude(pk__in=assessed_today_ids)
-        .order_by("full_name")[:15]
-    )
+
+    # Leaderboard: top beneficiaries by average rehab index, per period (day/week/total)
+    def _leaderboard(queryset, limit=10):
+        rows = (
+            queryset
+            .values(
+                "assessment__beneficiary_id",
+                "assessment__beneficiary__full_name",
+                "assessment__beneficiary__ref_number",
+            )
+            .annotate(avg_score=Avg("total_score"), sessions=Count("id"))
+            .order_by("-avg_score")[:limit]
+        )
+        return [
+            {
+                "pk": r["assessment__beneficiary_id"],
+                "full_name": r["assessment__beneficiary__full_name"],
+                "ref_number": r["assessment__beneficiary__ref_number"],
+                "avg_score": round(r["avg_score"], 1),
+                "sessions": r["sessions"],
+                "url": reverse("beneficiaries:detail", args=[r["assessment__beneficiary_id"]]),
+            }
+            for r in rows
+        ]
+
+    leaderboard_daily = _leaderboard(RehabilitationIndex.objects.filter(assessment__date=today))
+    leaderboard_weekly = _leaderboard(RehabilitationIndex.objects.filter(assessment__date__gte=week_ago))
+    leaderboard_total = _leaderboard(RehabilitationIndex.objects.all())
 
     # #7: Regression warnings — today (red) and yesterday (orange) separately
     regressing_today = (
@@ -128,6 +173,10 @@ def dashboard_home(request):
         "pending_beneficiaries": pending_beneficiaries,
         "regressing_today": regressing_today,
         "regressing_yesterday": regressing_yesterday,
+        "expired_extensions": expired_extensions,
+        "leaderboard_daily": leaderboard_daily,
+        "leaderboard_weekly": leaderboard_weekly,
+        "leaderboard_total": leaderboard_total,
     })
 
 
@@ -136,8 +185,14 @@ def beneficiary_report(request, pk):
     from beneficiaries.models import Beneficiary as B
     from django.shortcuts import get_object_or_404
     b = get_object_or_404(B, pk=pk)
-    assessments = DailyAssessment.objects.filter(beneficiary=b).select_related("rehab_index").order_by("-date")[:30]
-    indices = RehabilitationIndex.objects.filter(assessment__beneficiary=b).order_by("-assessment__date")[:30]
+    # Scope to the current admission only, matching beneficiary_detail — a
+    # re-admitted beneficiary's report shouldn't mix a prior stay's data in.
+    assessments = DailyAssessment.objects.filter(
+        beneficiary=b, date__gte=b.admission_date
+    ).select_related("rehab_index").order_by("-date")[:30]
+    indices = RehabilitationIndex.objects.filter(
+        assessment__beneficiary=b, assessment__date__gte=b.admission_date
+    ).order_by("-assessment__date")[:30]
     return render(request, "dashboard/beneficiary_report.html", {
         "b": b, "assessments": assessments, "indices": indices
     })

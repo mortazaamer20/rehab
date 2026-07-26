@@ -41,6 +41,8 @@ def logout_view(request):
 
 @login_required
 def profile_view(request):
+    if getattr(request.user, "must_change_password", False):
+        return redirect("accounts:change_password")
     return render(request, "accounts/profile.html")
 
 

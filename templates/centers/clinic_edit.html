@@ -38,9 +38,12 @@
                     <div class="form-grid">
                         {% for field in f %}
                         {% if field.name != "DELETE" and field.name != "id" %}
-                        <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "unit" or field.name == "normal_min" or field.name == "normal_max" %} data-show-for="number"{% endif %}>
+                        <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "unit" or field.name == "normal_min" or field.name == "normal_max" %} data-show-for="number"{% elif field.name == "is_inverse" %} data-show-for="number,rating,rating10"{% endif %}>
                             <label>{{ field.label }}</label>
                             {{ field }}
+                            {% if field.name == "is_inverse" %}
+                            <small style="color:var(--gray-500);display:block;margin-top:4px;">{{ field.help_text }}</small>
+                            {% endif %}
                             {{ field.errors }}
                         </div>
                         {% endif %}
@@ -70,7 +73,7 @@
         <div class="form-grid">
             {% for field in formset.empty_form %}
             {% if field.name != "DELETE" and field.name != "id" %}
-            <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "unit" or field.name == "normal_min" or field.name == "normal_max" %} data-show-for="number"{% endif %}>
+            <div class="form-group"{% if field.name == "choices_text" %} data-show-for="choice"{% elif field.name == "unit" or field.name == "normal_min" or field.name == "normal_max" %} data-show-for="number"{% elif field.name == "is_inverse" %} data-show-for="number,rating,rating10"{% endif %}>
                 <label>{{ field.label }}</label>
                 {{ field }}
             </div>

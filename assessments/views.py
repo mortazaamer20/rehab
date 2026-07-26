@@ -7,6 +7,7 @@ from django.core.paginator import Paginator
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.urls import reverse
+from django.utils.html import escape
 
 from accounts.views import require_perm
 from beneficiaries.models import Beneficiary
@@ -211,8 +212,14 @@ def assessment_edit(request, pk):
     return render(request, "assessments/assessment_form.html", {
         "form": form, "activities": activities, "clinics": clinics,
         "general_fields": general_fields, "title": "تعديل التقييم", "editing": True,
-        "existing_activity_data": json.dumps({str(k): v for k, v in existing_activity_data.items()}),
-        "existing_clinic_data": json.dumps({str(k): v for k, v in existing_clinic_data.items()}),
+        # Passed as plain dicts (not pre-serialized strings) — the template uses the
+        # `json_script` filter, which escapes `</script>` and other HTML-significant
+        # characters properly. The old `json.dumps(...)` + `|safe` + hand-built
+        # `<script>` tag did not, allowing a `</script>` inside any free-text field
+        # value (enterable by any user with assessments add/edit permission) to break
+        # out of the tag and inject live markup.
+        "existing_activity_data": {str(k): v for k, v in existing_activity_data.items()},
+        "existing_clinic_data": {str(k): v for k, v in existing_clinic_data.items()},
         "assessment_pk": assessment.pk,
         "assessment_date": assessment.date.isoformat(),
     })
@@ -361,6 +368,20 @@ def _save_activity_records(request, assessment, activities, general_fields, prun
                 deduction = 0.0
             behavioral = max(0.0, behavioral - deduction)
 
+        # Freeze historical scores: if the submitted inputs for this activity are identical
+        # to what's already stored, skip the rewrite. Otherwise, saving an unrelated part of
+        # an old assessment would silently re-score untouched records against field
+        # definitions (max_score, is_inverse, ...) that may have changed since the fields
+        # were originally added/edited in centers settings.
+        existing_record = assessment.activity_records.filter(activity=activity).first()
+        if (
+            existing_record
+            and existing_record.data == data
+            and existing_record.general_data == general_data
+            and existing_record.notes == notes
+        ):
+            continue
+
         ActivityRecord.objects.update_or_create(
             assessment=assessment, activity=activity,
             defaults={
@@ -388,17 +409,29 @@ def _save_clinic_records(request, assessment, clinics, prune=True):
                     try:
                         val = float(value)
                         if field.normal_min is not None and field.normal_max is not None:
+                            # Range-based: already direction-agnostic (in-range = 1 point
+                            # regardless of whether high or low values are "good").
                             if field.normal_min <= val <= field.normal_max:
                                 total_score += 1.0
                             total_max += 1.0
                         else:
-                            total_score += val
-                            total_max += 5.0 if field.field_type == "rating" else (10.0 if field.field_type == "rating10" else 100.0)
+                            fmax = 5.0 if field.field_type == "rating" else (10.0 if field.field_type == "rating10" else 100.0)
+                            # is_inverse: lower value = better outcome (e.g. pain severity,
+                            # seizure/relapse count) — mirrors ActivityField.is_inverse.
+                            contribution = (fmax - val) if field.is_inverse else val
+                            total_score += max(0.0, contribution)
+                            total_max += fmax
                     except (ValueError, TypeError):
                         pass
 
         notes = request.POST.get(prefix + "notes", "").strip()
         if has_data or notes:
+            existing_record = assessment.clinic_records.filter(clinic=clinic).first()
+            # Freeze historical scores: skip the rewrite when inputs are unchanged from what's
+            # already stored, so unrelated edits to an old assessment don't silently re-score
+            # this clinic against field definitions that may have changed since.
+            if existing_record and existing_record.data == data and existing_record.notes == notes:
+                continue
             score_pct = round(total_score / total_max * 100, 2) if total_max > 0 else 0.0
             score_pct = min(score_pct, 100.0)
             ClinicRecord.objects.update_or_create(
@@ -428,7 +461,10 @@ def check_existing_assessment(request):
         existing = qs.select_related("assessed_by").first()
         if existing:
             detail_url = reverse("assessments:detail", args=[existing.pk])
-            assessor = existing.assessed_by.full_name if existing.assessed_by else "مستخدم"
+            # assessor is a user-editable free-text field (User.full_name) — escape it
+            # before embedding in this hand-built HTML fragment, which bypasses Django's
+            # template auto-escaping entirely.
+            assessor = escape(existing.assessed_by.full_name if existing.assessed_by else "مستخدم")
             html = (
                 f'<div style="margin-bottom:12px;padding:10px 14px;border-radius:8px;'
                 f'background:#fef3c7;border:1px solid #d97706;color:#92400e;font-size:0.9rem;">'

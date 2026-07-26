@@ -1,10 +1,16 @@
 import sqlite3
 import tempfile
+from datetime import date
 from pathlib import Path
 
-from django.test import SimpleTestCase, override_settings
+from django.test import SimpleTestCase, TestCase, Client, override_settings
+from django.urls import reverse
 
 from rehab_center import backup
+from accounts.models import User
+from beneficiaries.models import Beneficiary
+from centers.models import Center, Activity, Clinic
+from assessments.models import DailyAssessment, ActivityRecord, ClinicRecord
 
 
 def _make_sqlite(path: Path):
@@ -75,3 +81,68 @@ class BackupTests(SimpleTestCase):
         with self._override():
             with self.assertRaises(FileNotFoundError):
                 backup.restore_backup(self.backup_dir / "nope.sqlite3")
+
+
+class DeleteBlockedWithHistoricalRecordsTests(TestCase):
+    """حذف مركز/نشاط/عيادة يُمنع إذا كانت له سجلات تقييم تاريخية — يُستخدم التعطيل بدلاً من ذلك."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            username="admin-d", password="pass12345", full_name="مدير",
+            is_superuser=True, is_staff=True,
+        )
+        self.client = Client()
+        self.client.force_login(self.user)
+
+        self.center = Center.objects.create(name="مركز الحذف", slug="del-center", axis="skill_technical")
+        self.activity = Activity.objects.create(center=self.center, name="نشاط الحذف", slug="del-activity")
+        self.clinic = Clinic.objects.create(center=self.center, name="عيادة الحذف", slug="del-clinic")
+        self.ben = Beneficiary.objects.create(
+            ref_number="DEL001", full_name="مستفيد", gender="male",
+            date_of_birth=date(1990, 1, 1), admission_date=date(2025, 1, 1),
+        )
+
+    def _add_activity_record(self):
+        a = DailyAssessment.objects.create(beneficiary=self.ben, date=date.today())
+        ActivityRecord.objects.create(assessment=a, activity=self.activity, score=80, max_score=100)
+
+    def _add_clinic_record(self):
+        a = DailyAssessment.objects.create(beneficiary=self.ben, date=date.today())
+        ClinicRecord.objects.create(assessment=a, clinic=self.clinic, score=80, max_score=100)
+
+    def test_center_delete_blocked_by_activity_records(self):
+        self._add_activity_record()
+        self.client.post(reverse("centers:center_delete", args=[self.center.pk]))
+        self.assertTrue(Center.objects.filter(pk=self.center.pk).exists())
+
+    def test_center_delete_blocked_by_clinic_records(self):
+        self._add_clinic_record()
+        self.client.post(reverse("centers:center_delete", args=[self.center.pk]))
+        self.assertTrue(Center.objects.filter(pk=self.center.pk).exists())
+
+    def test_center_delete_succeeds_without_records(self):
+        self.client.post(reverse("centers:center_delete", args=[self.center.pk]))
+        self.assertFalse(Center.objects.filter(pk=self.center.pk).exists())
+
+    def test_activity_delete_blocked_with_records(self):
+        self._add_activity_record()
+        self.client.post(reverse("centers:activity_delete", args=[self.activity.pk]))
+        self.assertTrue(Activity.objects.filter(pk=self.activity.pk).exists())
+
+    def test_activity_delete_succeeds_without_records(self):
+        self.client.post(reverse("centers:activity_delete", args=[self.activity.pk]))
+        self.assertFalse(Activity.objects.filter(pk=self.activity.pk).exists())
+
+    def test_clinic_delete_blocked_with_records(self):
+        self._add_clinic_record()
+        self.client.post(reverse("centers:clinic_delete", args=[self.clinic.pk]))
+        self.assertTrue(Clinic.objects.filter(pk=self.clinic.pk).exists())
+
+    def test_clinic_delete_succeeds_without_records(self):
+        self.client.post(reverse("centers:clinic_delete", args=[self.clinic.pk]))
+        self.assertFalse(Clinic.objects.filter(pk=self.clinic.pk).exists())
+
+    def test_confirm_delete_page_shows_block_message_on_get(self):
+        self._add_activity_record()
+        resp = self.client.get(reverse("centers:center_delete", args=[self.center.pk]))
+        self.assertContains(resp, "لا يمكن حذف")

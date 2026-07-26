@@ -6,9 +6,9 @@ from django.urls import reverse
 
 from accounts.models import User, Role, Permission
 from beneficiaries.models import Beneficiary
-from centers.models import Center, Activity, ActivityField, GeneralField
+from centers.models import Center, Activity, ActivityField, Clinic, ClinicField, GeneralField
 from assessments.models import (
-    DailyAssessment, ActivityRecord, RehabilitationIndex, AssessmentAuditLog,
+    DailyAssessment, ActivityRecord, ClinicRecord, RehabilitationIndex, AssessmentAuditLog,
 )
 
 
@@ -342,6 +342,63 @@ class UnexcusedAbsenceTests(TestCase):
         self.assertEqual(rec.general_data.get("attendance"), "غياب بدون عذر")
 
 
+# ─── ClinicField.is_inverse: "lower = better" medical fields score correctly ──
+
+class ClinicIsInverseScoringTests(TestCase):
+    """حقل عيادة بدون مجال طبيعي محدد: عكسي (أقل=أفضل) يجب أن يُعكس عند الحساب."""
+
+    def setUp(self):
+        self.role = Role.objects.create(name="مدخل-عيادة")
+        _grant(self.role, "assessments", ["view", "add", "edit", "delete"])
+        self.user = User.objects.create_user(
+            username="clinic-entry", password="pass12345", is_superuser=True, role=self.role,
+        )
+        self.client = Client()
+        self.client.force_login(self.user)
+
+        self.center = Center.objects.create(name="مركز طبي", slug="med-center", axis="medical_psychological")
+        self.clinic = Clinic.objects.create(center=self.center, name="عيادة الألم", slug="pain-clinic")
+        self.field = ClinicField.objects.create(
+            clinic=self.clinic, name="شدة الألم", field_key="pain",
+            field_type="rating10", is_inverse=True,
+        )
+        self.ben = make_beneficiary(ref="C001")
+
+    def _post(self, value):
+        return self.client.post(reverse("assessments:create"), {
+            "beneficiary": self.ben.pk,
+            "date": date.today().isoformat(),
+            f"clinic_{self.clinic.pk}_pain": value,
+        })
+
+    def test_low_value_scores_high_when_inverse(self):
+        self._post("1")  # low pain = good outcome
+        rec = ClinicRecord.objects.get(clinic=self.clinic)
+        # (10 - 1) / 10 * 100 = 90%
+        self.assertAlmostEqual(rec.score, 90.0)
+
+    def test_high_value_scores_low_when_inverse(self):
+        self._post("9")  # high pain = bad outcome
+        rec = ClinicRecord.objects.get(clinic=self.clinic)
+        # (10 - 9) / 10 * 100 = 10%
+        self.assertAlmostEqual(rec.score, 10.0)
+
+    def test_value_above_max_clamped_to_zero_not_negative(self):
+        self.field.field_type = "rating"  # fmax=5.0 for this type
+        self.field.save()
+        self._post("12")  # far above scale — inverse contribution would go negative
+        rec = ClinicRecord.objects.get(clinic=self.clinic)
+        self.assertGreaterEqual(rec.score, 0.0)
+
+    def test_normal_range_field_ignores_is_inverse(self):
+        self.field.normal_min = 0
+        self.field.normal_max = 3
+        self.field.save()
+        self._post("1")  # within range regardless of direction — should score full points
+        rec = ClinicRecord.objects.get(clinic=self.clinic)
+        self.assertAlmostEqual(rec.score, 100.0)
+
+
 # ─── #1: enrolled activities filter ─────────────────────────────────────────
 
 class EnrolledActivitiesFilterTests(TestCase):
@@ -591,4 +648,57 @@ class RehabIndexCalcTests(TestCase):
         )
         idx = RehabilitationIndex.objects.create(assessment=a)
         idx.calculate()
+        self.assertAlmostEqual(idx.behavioral_score, 80.0)
+
+
+# ─── Center.weight wired into calculate() — same-axis centers combined by weight ──
+
+class CenterWeightCalcTests(TestCase):
+    def setUp(self):
+        self.ben = make_beneficiary(ref="W001")
+
+    def test_two_centers_same_axis_combined_by_weight(self):
+        center_a = Center.objects.create(name="مركز أ", slug="wa", axis="skill_technical", weight=80)
+        center_b = Center.objects.create(name="مركز ب", slug="wb", axis="skill_technical", weight=20)
+        act_a = Activity.objects.create(center=center_a, name="نشاط أ", slug="wa1")
+        act_b = Activity.objects.create(center=center_b, name="نشاط ب", slug="wb1")
+
+        a = DailyAssessment.objects.create(beneficiary=self.ben, date=date.today())
+        ActivityRecord.objects.create(assessment=a, activity=act_a, score=100, max_score=100)
+        ActivityRecord.objects.create(assessment=a, activity=act_b, score=0, max_score=100)
+        idx = RehabilitationIndex.objects.create(assessment=a)
+        idx.calculate()
+        # (100*80 + 0*20) / (80+20) = 80.0 — not the flat average (50.0)
+        self.assertAlmostEqual(idx.skill_technical_score, 80.0)
+
+    def test_two_centers_same_axis_zero_weight_falls_back_to_equal_average(self):
+        center_a = Center.objects.create(name="مركز ج", slug="wc", axis="skill_technical", weight=0)
+        center_b = Center.objects.create(name="مركز د", slug="wd", axis="skill_technical", weight=0)
+        act_a = Activity.objects.create(center=center_a, name="نشاط ج", slug="wc1")
+        act_b = Activity.objects.create(center=center_b, name="نشاط د", slug="wd1")
+
+        a = DailyAssessment.objects.create(beneficiary=self.ben, date=date.today())
+        ActivityRecord.objects.create(assessment=a, activity=act_a, score=100, max_score=100)
+        ActivityRecord.objects.create(assessment=a, activity=act_b, score=0, max_score=100)
+        idx = RehabilitationIndex.objects.create(assessment=a)
+        idx.calculate()
+        # Both weights unset (0) — falls back to a plain average of center averages
+        self.assertAlmostEqual(idx.skill_technical_score, 50.0)
+
+    def test_behavioral_axis_blends_dedicated_center_and_general_conduct(self):
+        beh_center = Center.objects.create(name="مركز سلوكي", slug="beh-w", axis="behavioral", weight=50)
+        other_center = Center.objects.create(name="مركز آخر", slug="other-w", axis="skill_technical", weight=50)
+        beh_activity = Activity.objects.create(center=beh_center, name="نشاط سلوكي", slug="beh-act")
+        other_activity = Activity.objects.create(center=other_center, name="نشاط آخر", slug="other-act")
+
+        a = DailyAssessment.objects.create(beneficiary=self.ben, date=date.today())
+        # Dedicated behavioral-axis activity — its own percentage contributes to the axis.
+        ActivityRecord.objects.create(assessment=a, activity=beh_activity, score=100, max_score=100)
+        # A different activity's per-session general conduct score (attendance/mood/...).
+        ActivityRecord.objects.create(
+            assessment=a, activity=other_activity, score=0, max_score=100, behavioral_score=60.0,
+        )
+        idx = RehabilitationIndex.objects.create(assessment=a)
+        idx.calculate()
+        # (100 [dedicated center] + 60 [general conduct]) / 2 = 80.0
         self.assertAlmostEqual(idx.behavioral_score, 80.0)

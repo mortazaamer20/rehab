@@ -7,6 +7,14 @@
     <div class="card-body">
         <form method="post">
             {% csrf_token %}
+            {% if has_historical_records %}
+            <div class="alert alert-warning" style="margin-bottom:16px;">
+                <i class="bi bi-exclamation-triangle"></i>
+                يوجد لهذا المركز سجلات تقييم تاريخية. تغيير "المحور" سيُغيّر كيفية تصنيف
+                تلك البيانات ضمن مؤشر التأهيل إذا أُعيد احتساب أي تقييم قديم لاحقاً — تأكد
+                من قصدية هذا التغيير.
+            </div>
+            {% endif %}
             <div class="form-grid">
                 {% for field in form %}
                 <div class="form-group">

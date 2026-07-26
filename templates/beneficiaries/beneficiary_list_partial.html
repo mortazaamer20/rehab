@@ -7,6 +7,8 @@
                 <th>الاسم</th>
                 <th>الجنس</th>
                 <th>العمر</th>
+                <th>نوع الدخول</th>
+                <th>نوع المستفيد</th>
                 <th>تاريخ الدخول</th>
                 <th>الحالة</th>
                 <th>إجراءات</th>
@@ -19,12 +21,21 @@
                 <td>{{ b.full_name }}</td>
                 <td>{{ b.get_gender_display }}</td>
                 <td>{{ b.age }} سنة</td>
+                <td>{{ b.get_admission_type_display }}</td>
+                <td>{{ b.get_beneficiary_type_display }}</td>
                 <td>{{ b.admission_date|date:"Y/m/d" }}</td>
                 <td>
                     {% if b.status == "active" %}<span class="badge badge-success">نشط</span>
                     {% elif b.status == "discharged" %}<span class="badge badge-gray">خرج</span>
                     {% elif b.status == "suspended" %}<span class="badge badge-warning">معلّق</span>
                     {% else %}<span class="badge badge-info">محوّل</span>{% endif %}
+                    {% if b.is_extended %}
+                    {% if b.extension_expired %}
+                    <span class="badge badge-danger" title="التمديد انتهى بتاريخ {{ b.extension_until|date:'Y/m/d' }} ويحتاج مراجعة">تمديد منتهي</span>
+                    {% else %}
+                    <span class="badge badge-warning" title="ممدد حتى {{ b.extension_until|date:'Y/m/d' }}">تمديد حتى {{ b.extension_until|date:"Y/m/d" }}</span>
+                    {% endif %}
+                    {% endif %}
                 </td>
                 <td style="display:flex;gap:4px;">
                     <a href="{% url 'beneficiaries:detail' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-eye"></i></a>
@@ -37,7 +48,7 @@
                 </td>
             </tr>
             {% empty %}
-            <tr><td colspan="7" style="text-align:center;color:var(--gray-500);padding:40px;">لا يوجد مستفيدون</td></tr>
+            <tr><td colspan="9" style="text-align:center;color:var(--gray-500);padding:40px;">لا يوجد مستفيدون</td></tr>
             {% endfor %}
         </tbody>
     </table>
@@ -48,13 +59,13 @@
 </div>
 <div class="pagination">
     {% if page_obj.has_previous %}
-    <a href="?q={{ q }}&status={{ status }}&page=1"
-       hx-get="?q={{ q }}&status={{ status }}&page=1"
+    <a href="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page=1"
+       hx-get="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page=1"
        hx-target="#beneficiary-table" hx-push-url="true" title="الأولى">
         <i class="bi bi-chevron-double-right"></i>
     </a>
-    <a href="?q={{ q }}&status={{ status }}&page={{ page_obj.previous_page_number }}"
-       hx-get="?q={{ q }}&status={{ status }}&page={{ page_obj.previous_page_number }}"
+    <a href="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.previous_page_number }}"
+       hx-get="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.previous_page_number }}"
        hx-target="#beneficiary-table" hx-push-url="true">
         <i class="bi bi-chevron-right"></i> السابق
     </a>
@@ -63,19 +74,19 @@
     {% if page_obj.number == num %}
     <span class="current">{{ num }}</span>
     {% elif num >= page_obj.number|add:"-2" and num <= page_obj.number|add:"2" %}
-    <a href="?q={{ q }}&status={{ status }}&page={{ num }}"
-       hx-get="?q={{ q }}&status={{ status }}&page={{ num }}"
+    <a href="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ num }}"
+       hx-get="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ num }}"
        hx-target="#beneficiary-table" hx-push-url="true">{{ num }}</a>
     {% endif %}
     {% endfor %}
     {% if page_obj.has_next %}
-    <a href="?q={{ q }}&status={{ status }}&page={{ page_obj.next_page_number }}"
-       hx-get="?q={{ q }}&status={{ status }}&page={{ page_obj.next_page_number }}"
+    <a href="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.next_page_number }}"
+       hx-get="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.next_page_number }}"
        hx-target="#beneficiary-table" hx-push-url="true">
         التالي <i class="bi bi-chevron-left"></i>
     </a>
-    <a href="?q={{ q }}&status={{ status }}&page={{ page_obj.paginator.num_pages }}"
-       hx-get="?q={{ q }}&status={{ status }}&page={{ page_obj.paginator.num_pages }}"
+    <a href="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.paginator.num_pages }}"
+       hx-get="?q={{ q }}&status={{ status }}&admission_type={{ admission_type }}&beneficiary_type={{ beneficiary_type }}&page={{ page_obj.paginator.num_pages }}"
        hx-target="#beneficiary-table" hx-push-url="true" title="الأخيرة">
         <i class="bi bi-chevron-double-left"></i>
     </a>

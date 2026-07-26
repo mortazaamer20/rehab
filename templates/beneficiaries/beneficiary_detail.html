@@ -7,6 +7,9 @@
     {% if user|can_edit:"beneficiaries" %}
     <a href="{% url 'beneficiaries:activities' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-grid-3x3-gap"></i> مصفوفة الأنشطة</a>
     <a href="{% url 'beneficiaries:edit' b.pk %}" class="btn btn-outline btn-sm"><i class="bi bi-pencil"></i> تعديل</a>
+    {% if b.status != "active" %}
+    <a href="{% url 'beneficiaries:readmit' b.pk %}" class="btn btn-success btn-sm"><i class="bi bi-arrow-repeat"></i> إعادة قبول</a>
+    {% endif %}
     {% endif %}
     {% if user|can_add:"assessments" %}
     <a href="{% url 'assessments:create' %}?beneficiary={{ b.pk }}" class="btn btn-primary btn-sm"><i class="bi bi-clipboard2-pulse"></i> تقييم يومي</a>
@@ -30,11 +33,24 @@
                 <tr><th>رقم الهوية</th><td>{{ b.national_id|default:"—" }}</td></tr>
                 <tr><th>الهاتف</th><td>{{ b.phone|default:"—" }}</td></tr>
                 <tr><th>تاريخ الدخول</th><td>{{ b.admission_date|date:"Y/m/d" }}</td></tr>
+                <tr><th>تاريخ الخروج المتوقع</th><td>{{ b.expected_discharge_date|date:"Y/m/d"|default:"—" }}</td></tr>
+                <tr><th>تاريخ الخروج الفعلي</th><td>{{ b.actual_discharge_date|date:"Y/m/d"|default:"—" }}</td></tr>
+                <tr><th>نوع الدخول</th><td>{{ b.get_admission_type_display }}</td></tr>
+                <tr><th>نوع المستفيد</th><td>{{ b.get_beneficiary_type_display }}</td></tr>
+                <tr><th>جهة اتصال الطوارئ</th><td>{{ b.emergency_contact|default:"—" }}</td></tr>
+                <tr><th>هاتف الطوارئ</th><td>{{ b.emergency_phone }}</td></tr>
                 <tr><th>الحالة</th><td>
                     {% if b.status == "active" %}<span class="badge badge-success">نشط</span>
                     {% elif b.status == "discharged" %}<span class="badge badge-gray">خرج</span>
                     {% elif b.status == "suspended" %}<span class="badge badge-warning">معلّق</span>
                     {% else %}<span class="badge badge-info">محوّل</span>{% endif %}
+                    {% if b.is_extended %}
+                    {% if b.extension_expired %}
+                    <span class="badge badge-danger" title="التمديد انتهى بتاريخ {{ b.extension_until|date:'Y/m/d' }} ويحتاج مراجعة" style="margin-right:6px;">تمديد منتهي</span>
+                    {% else %}
+                    <span class="badge badge-warning" title="ممدد حتى {{ b.extension_until|date:'Y/m/d' }}" style="margin-right:6px;">تمديد حتى {{ b.extension_until|date:"Y/m/d" }}</span>
+                    {% endif %}
+                    {% endif %}
                 </td></tr>
             </table>
             {% if b.admission_reason %}
@@ -59,6 +75,9 @@
             {% if not chart_data or chart_data == '[]' %}
             <p style="text-align:center;color:var(--gray-400);padding:40px 0;">لا توجد تقييمات بعد</p>
             {% endif %}
+            <p style="text-align:center;color:var(--gray-500);margin-top:8px;font-size:0.9rem;">
+                الرقم المرجعي: <strong>{{ b.ref_number }}</strong>
+            </p>
         </div>
     </div>
 </div>
@@ -89,6 +108,31 @@
         {% endwith %}
     </div>
 </div>
+
+{% with episodes=b.admission_episodes.all %}
+{% if episodes %}
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header"><h2>دورات الدخول السابقة</h2></div>
+    <div class="table-container">
+        <table>
+            <thead><tr><th>تاريخ الدخول</th><th>تاريخ الخروج</th><th>نوع الدخول</th><th>الحالة عند الإغلاق</th><th>عدد التقييمات</th><th>متوسط المؤشر</th></tr></thead>
+            <tbody>
+            {% for ep in episodes %}
+            <tr>
+                <td>{{ ep.admission_date|date:"Y/m/d" }}</td>
+                <td>{{ ep.actual_discharge_date|date:"Y/m/d" }}</td>
+                <td>{{ ep.get_admission_type_display }}</td>
+                <td>{{ ep.get_status_at_close_display }}</td>
+                <td>{{ ep.assessments.count }}</td>
+                <td>{{ ep.avg_score|default:"—" }}{% if ep.avg_score %}%{% endif %}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endif %}
+{% endwith %}
 
 <div class="card">
     <div class="card-header"><h2>سجل التقييمات</h2></div>

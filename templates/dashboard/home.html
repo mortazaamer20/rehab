@@ -42,6 +42,25 @@
 </div>
 {% endif %}
 
+{% if expired_extensions %}
+<div class="alert" style="margin-bottom:16px;background:#fef2f2;border:1px solid #ef4444;color:#991b1b;display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:12px;">
+    <i class="bi bi-calendar-x-fill" style="font-size:1.2rem;margin-top:2px;"></i>
+    <div style="flex:1;">
+        <strong>{{ expired_extensions|length }} مستفيد انتهت مدة تمديدهم وتحتاج مراجعة</strong>
+        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:8px;">
+            {% for b in expired_extensions %}
+            <a href="{% url 'beneficiaries:detail' b.pk %}"
+               style="background:rgba(239,68,68,.12);color:#991b1b;padding:3px 10px;border-radius:20px;font-size:0.8rem;font-weight:600;text-decoration:none;">
+                {{ b.full_name }}
+                <span style="opacity:.7;">(انتهى {{ b.extension_until|date:"Y/m/d" }})</span>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    <button onclick="this.closest('.alert').remove()" style="background:none;border:none;cursor:pointer;color:#991b1b;font-size:1.1rem;padding:0;"><i class="bi bi-x"></i></button>
+</div>
+{% endif %}
+
 <div class="stats-grid">
     <div class="stat-card">
         <div class="stat-icon primary"><i class="bi bi-people"></i></div>
@@ -147,6 +166,28 @@
             </div>
             {% endwith %}
         </div>
+    </div>
+</div>
+
+{{ leaderboard_daily|json_script:"leaderboard-data-daily" }}
+{{ leaderboard_weekly|json_script:"leaderboard-data-weekly" }}
+{{ leaderboard_total|json_script:"leaderboard-data-total" }}
+<div class="card" style="margin-bottom:24px;">
+    <div class="card-header" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <h2><i class="bi bi-trophy-fill" style="color:var(--warning);margin-left:8px;"></i>أفضل المستفيدين تقييماً</h2>
+        <div style="display:flex;gap:6px;">
+            <button id="lb-btn-daily" onclick="switchLeaderboard('daily')" class="btn btn-primary btn-sm">يومي</button>
+            <button id="lb-btn-weekly" onclick="switchLeaderboard('weekly')" class="btn btn-outline btn-sm">أسبوعي</button>
+            <button id="lb-btn-total" onclick="switchLeaderboard('total')" class="btn btn-outline btn-sm">كلي</button>
+        </div>
+    </div>
+    <div class="table-container">
+        <table>
+            <thead>
+                <tr><th>#</th><th>المستفيد</th><th>الرقم المرجعي</th><th>متوسط المؤشر</th><th>عدد الجلسات</th></tr>
+            </thead>
+            <tbody id="leaderboard-body"></tbody>
+        </table>
     </div>
 </div>
 
@@ -275,5 +316,42 @@ function switchDay(day) {
     document.getElementById('btn-today').className = day === 'today' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
     document.getElementById('btn-yesterday').className = day === 'yesterday' ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
 }
+
+var leaderboardData = {
+    daily: JSON.parse(document.getElementById('leaderboard-data-daily').textContent),
+    weekly: JSON.parse(document.getElementById('leaderboard-data-weekly').textContent),
+    total: JSON.parse(document.getElementById('leaderboard-data-total').textContent)
+};
+function escapeHtml(s) {
+    var div = document.createElement('div');
+    div.textContent = s == null ? '' : String(s);
+    return div.innerHTML;
+}
+function renderLeaderboard(period) {
+    var rows = leaderboardData[period] || [];
+    var body = document.getElementById('leaderboard-body');
+    if (!rows.length) {
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--gray-500);padding:24px;">لا توجد بيانات لهذه الفترة</td></tr>';
+        return;
+    }
+    var html = '';
+    rows.forEach(function(r, i) {
+        html += '<tr>' +
+            '<td><strong>' + (i + 1) + '</strong></td>' +
+            '<td><a href="' + escapeHtml(r.url) + '">' + escapeHtml(r.full_name) + '</a></td>' +
+            '<td>' + escapeHtml(r.ref_number) + '</td>' +
+            '<td><strong>' + escapeHtml(r.avg_score) + '%</strong></td>' +
+            '<td>' + escapeHtml(r.sessions) + '</td>' +
+            '</tr>';
+    });
+    body.innerHTML = html;
+}
+function switchLeaderboard(period) {
+    ['daily', 'weekly', 'total'].forEach(function(p) {
+        document.getElementById('lb-btn-' + p).className = p === period ? 'btn btn-primary btn-sm' : 'btn btn-outline btn-sm';
+    });
+    renderLeaderboard(period);
+}
+renderLeaderboard('daily');
 </script>
 {% endblock %}

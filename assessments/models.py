@@ -115,6 +115,49 @@ class ClinicRecord(models.Model):
             return 0.0
 
 
+def activity_record_percentage(rec):
+    """Percentage contribution of a single ActivityRecord, or None if it should be
+    excluded from any average (excused absence) — the same rule
+    RehabilitationIndex.calculate() uses, kept here as the single source of truth
+    so other code (e.g. reports) doesn't reimplement and silently diverge from it."""
+    attendance = (rec.general_data or {}).get("attendance", "")
+    if attendance and "بعذر" in attendance:
+        return None
+    return min(rec.percentage, 100.0)
+
+
+def activity_record_percentages(activity_records):
+    """List of percentages from ActivityRecord rows, skipping excused absences."""
+    return [p for p in (activity_record_percentage(rec) for rec in activity_records) if p is not None]
+
+
+def clinic_record_percentage(rec):
+    """Percentage contribution of a single ClinicRecord (no attendance/excused
+    concept for clinics)."""
+    return min(rec.percentage, 100.0)
+
+
+def clinic_record_percentages(clinic_records):
+    """List of percentages from ClinicRecord rows."""
+    return [clinic_record_percentage(rec) for rec in clinic_records]
+
+
+def _weighted_center_average(center_samples, center_weights):
+    """Average each center's own samples, then combine centers sharing an axis by
+    Center.weight. Falls back to a plain average across centers when the
+    weights-with-data sum to zero or less — covers Center.weight's default/unset
+    value of 0, so installations that haven't set real weights yet keep today's
+    equal-weighting behavior. Returns None when there are no samples at all."""
+    center_avgs = {cid: sum(vals) / len(vals) for cid, vals in center_samples.items() if vals}
+    if not center_avgs:
+        return None
+    weights = {cid: max(center_weights.get(cid) or 0.0, 0.0) for cid in center_avgs}
+    total_weight = sum(weights.values())
+    if total_weight <= 0:
+        return sum(center_avgs.values()) / len(center_avgs)
+    return sum(center_avgs[cid] * weights[cid] for cid in center_avgs) / total_weight
+
+
 class RehabilitationIndex(models.Model):
     STATUS_CHOICES = [
         ("progressing", "تقدّم مستقر"),
@@ -150,43 +193,69 @@ class RehabilitationIndex(models.Model):
         return f"{self.assessment.beneficiary} - {self.assessment.date} - {self.total_score}%"
 
     def calculate(self):
-        activity_records = self.assessment.activity_records.all()
-        clinic_records = self.assessment.clinic_records.all()
+        activity_records = self.assessment.activity_records.select_related("activity__center")
+        clinic_records = self.assessment.clinic_records.select_related("clinic__center")
 
-        axis_scores = {
-            "medical_psychological": [],
-            "behavioral": [],
-            "skill_technical": [],
-            "social_spiritual": [],
+        # axis -> {center_id: [percentages]} — samples bucketed per center so centers
+        # sharing an axis can be combined by Center.weight instead of pooled flat.
+        axis_center_samples = {
+            "medical_psychological": {},
+            "behavioral": {},
+            "skill_technical": {},
+            "social_spiritual": {},
         }
+        center_weights = {}
+        # الحالة العامة لكل جلسة (حضور/مزاج/...) — لا ترتبط بمركز واحد، فتُستثنى من
+        # الترجيح حسب وزن المركز وتُحسب كمصدر مستقل للمحور السلوكي.
+        behavioral_conduct_samples = []
 
         for rec in activity_records:
             attendance = (rec.general_data or {}).get("attendance", "")
             # #12: Excused absence — don't penalize (skip entirely from calculation)
             if attendance and "بعذر" in attendance:
                 continue
-            axis = rec.activity.center.axis
-            if axis in axis_scores:
-                axis_scores[axis].append(min(rec.percentage, 100.0))
-            # الحالة العامة لكل جلسة تساهم في المحور السلوكي
+            center = rec.activity.center
+            if center.axis in axis_center_samples:
+                axis_center_samples[center.axis].setdefault(center.pk, []).append(min(rec.percentage, 100.0))
+                center_weights[center.pk] = center.weight
             # Unexcused absence sets behavioral_score=0 explicitly — include it so
             # it penalizes the axis. Skip only when there is genuinely no general data.
             attendance_is_unexcused = attendance and "بدون عذر" in attendance
             if attendance_is_unexcused or rec.behavioral_score:
-                axis_scores["behavioral"].append(min(float(rec.behavioral_score), 100.0))
+                behavioral_conduct_samples.append(min(float(rec.behavioral_score), 100.0))
 
         for rec in clinic_records:
-            axis = rec.clinic.center.axis
-            if axis in axis_scores:
-                axis_scores[axis].append(min(rec.percentage, 100.0))
+            center = rec.clinic.center
+            if center.axis in axis_center_samples:
+                axis_center_samples[center.axis].setdefault(center.pk, []).append(min(rec.percentage, 100.0))
+                center_weights[center.pk] = center.weight
 
-        def avg(lst):
-            return sum(lst) / len(lst) if lst else 0.0
+        def axis_avg(axis_key):
+            result = _weighted_center_average(axis_center_samples[axis_key], center_weights)
+            return result if result is not None else 0.0
 
-        self.medical_psychological_score = round(avg(axis_scores["medical_psychological"]), 2)
-        self.skill_technical_score = round(avg(axis_scores["skill_technical"]), 2)
-        self.social_spiritual_score = round(avg(axis_scores["social_spiritual"]), 2)
-        self.behavioral_score = round(avg(axis_scores["behavioral"]), 2)
+        self.medical_psychological_score = round(axis_avg("medical_psychological"), 2)
+        self.skill_technical_score = round(axis_avg("skill_technical"), 2)
+        self.social_spiritual_score = round(axis_avg("social_spiritual"), 2)
+
+        # المحور السلوكي: مزيج بوزن متساوٍ بين (أ) مراكز مخصّصة لهذا المحور — موزونة
+        # فيما بينها بنفس منطق باقي المحاور — و(ب) الحالة العامة لكل الجلسات عبر كل
+        # الأنشطة (غير مرتبطة بمركز واحد). هذا يمنع كثرة الجلسات اليومية من طغيانها
+        # على نشاط سلوكي مخصص واحد، أو العكس. إذا غاب أحد المصدرين، يُعتمد الآخر وحده.
+        behavioral_center_avg = _weighted_center_average(axis_center_samples["behavioral"], center_weights)
+        behavioral_conduct_avg = (
+            sum(behavioral_conduct_samples) / len(behavioral_conduct_samples)
+            if behavioral_conduct_samples else None
+        )
+        if behavioral_center_avg is not None and behavioral_conduct_avg is not None:
+            behavioral = (behavioral_center_avg + behavioral_conduct_avg) / 2.0
+        elif behavioral_center_avg is not None:
+            behavioral = behavioral_center_avg
+        elif behavioral_conduct_avg is not None:
+            behavioral = behavioral_conduct_avg
+        else:
+            behavioral = 0.0
+        self.behavioral_score = round(behavioral, 2)
 
         total = (
             self.medical_psychological_score * self.medical_weight / 100 +

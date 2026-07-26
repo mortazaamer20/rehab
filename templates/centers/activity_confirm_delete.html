@@ -7,12 +7,20 @@
         <i class="bi bi-exclamation-triangle" style="font-size:3rem;color:var(--danger);"></i>
         <h2 style="margin:16px 0 8px;">هل تريد حذف النشاط؟</h2>
         <p style="color:var(--gray-500);margin-bottom:24px;">{{ activity.name }}</p>
+        {% if blocked %}
+        <div class="alert alert-error">لا يمكن حذف النشاط — توجد سجلات تقييم تاريخية مرتبطة به. استخدم خيار "تعطيل" (غير نشط) بدلاً من الحذف للحفاظ على سلامة السجلات القديمة.</div>
+        <div class="form-actions" style="justify-content:center;">
+            <a href="{% url 'centers:activity_edit' activity.pk %}" class="btn btn-primary"><i class="bi bi-toggle-off"></i> تعطيل بدلاً من ذلك</a>
+            <a href="{% url 'centers:activity_list' activity.center.pk %}" class="btn btn-outline">إلغاء</a>
+        </div>
+        {% else %}
         <form method="post">{% csrf_token %}
             <div class="form-actions" style="justify-content:center;">
                 <button type="submit" class="btn btn-danger"><i class="bi bi-trash"></i> حذف</button>
                 <a href="{% url 'centers:activity_list' activity.center.pk %}" class="btn btn-outline">إلغاء</a>
             </div>
         </form>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

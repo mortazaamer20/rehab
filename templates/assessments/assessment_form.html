@@ -148,8 +148,8 @@
 </div>
 
 {% if editing %}
-<script id="existing-activity-data" type="application/json">{{ existing_activity_data|safe }}</script>
-<script id="existing-clinic-data" type="application/json">{{ existing_clinic_data|safe }}</script>
+{{ existing_activity_data|json_script:"existing-activity-data" }}
+{{ existing_clinic_data|json_script:"existing-clinic-data" }}
 <script>
 (function() {
     function setVal(name, value) {

@@ -71,6 +71,13 @@ class Center(models.Model):
     def __str__(self):
         return self.name
 
+    def has_historical_records(self):
+        from assessments.models import ActivityRecord, ClinicRecord
+        return (
+            ActivityRecord.objects.filter(activity__center=self).exists()
+            or ClinicRecord.objects.filter(clinic__center=self).exists()
+        )
+
 
 class Activity(models.Model):
     center = models.ForeignKey(Center, on_delete=models.CASCADE, verbose_name="المركز", related_name="activities")
@@ -88,6 +95,10 @@ class Activity(models.Model):
 
     def __str__(self):
         return f"{self.center.name} - {self.name}"
+
+    def has_historical_records(self):
+        from assessments.models import ActivityRecord
+        return ActivityRecord.objects.filter(activity=self).exists()
 
 
 class ActivityField(models.Model):
@@ -110,7 +121,7 @@ class ActivityField(models.Model):
     choices_text = models.TextField("الخيارات", blank=True, help_text="خيار واحد في كل سطر (لنوع الاختيار)")
     is_required = models.BooleanField("مطلوب", default=True)
     max_score = models.FloatField("الدرجة القصوى", default=5)
-    is_inverse = models.BooleanField("عكسي (أقل = أفضل)", default=False)
+    is_inverse = models.BooleanField("عكسي (أقل = أفضل)", default=False, blank=True)
     order = models.PositiveIntegerField("الترتيب", default=0)
 
     class Meta:
@@ -145,6 +156,10 @@ class Clinic(models.Model):
     def __str__(self):
         return f"{self.center.name} - {self.name}"
 
+    def has_historical_records(self):
+        from assessments.models import ClinicRecord
+        return ClinicRecord.objects.filter(clinic=self).exists()
+
 
 class ClinicField(models.Model):
     FIELD_TYPES = ActivityField.FIELD_TYPES
@@ -158,6 +173,10 @@ class ClinicField(models.Model):
     unit = models.CharField("الوحدة", max_length=50, blank=True, help_text="مثل: ملم زئبق، كغم، °م")
     normal_min = models.FloatField("الحد الأدنى الطبيعي", null=True, blank=True)
     normal_max = models.FloatField("الحد الأعلى الطبيعي", null=True, blank=True)
+    is_inverse = models.BooleanField(
+        "عكسي (أقل = أفضل)", default=False, blank=True,
+        help_text="يُتجاهل إذا كان للحقل مجال طبيعي محدد (الحد الأدنى/الأعلى الطبيعي)"
+    )
     order = models.PositiveIntegerField("الترتيب", default=0)
 
     class Meta:

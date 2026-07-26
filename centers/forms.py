@@ -49,13 +49,14 @@ class ActivityForm(forms.ModelForm):
 class ActivityFieldForm(forms.ModelForm):
     class Meta:
         model = ActivityField
-        fields = ["name", "field_key", "field_type", "choices_text", "is_required", "max_score", "order"]
+        fields = ["name", "field_key", "field_type", "choices_text", "is_required", "max_score", "is_inverse", "order"]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-input"}),
             "field_key": forms.TextInput(attrs={"class": "form-input", "dir": "ltr"}),
             "field_type": forms.Select(attrs={"class": "form-select"}),
             "choices_text": forms.Textarea(attrs={"class": "form-input", "rows": 3}),
             "max_score": forms.NumberInput(attrs={"class": "form-input"}),
+            "is_inverse": forms.CheckboxInput(attrs={"class": "form-checkbox"}),
             "order": forms.NumberInput(attrs={"class": "form-input"}),
         }
 
@@ -76,7 +77,7 @@ class ClinicForm(forms.ModelForm):
 class ClinicFieldForm(forms.ModelForm):
     class Meta:
         model = ClinicField
-        fields = ["name", "field_key", "field_type", "choices_text", "is_required", "unit", "normal_min", "normal_max", "order"]
+        fields = ["name", "field_key", "field_type", "choices_text", "is_required", "unit", "normal_min", "normal_max", "is_inverse", "order"]
         widgets = {
             "name": forms.TextInput(attrs={"class": "form-input"}),
             "field_key": forms.TextInput(attrs={"class": "form-input", "dir": "ltr"}),
@@ -85,5 +86,6 @@ class ClinicFieldForm(forms.ModelForm):
             "unit": forms.TextInput(attrs={"class": "form-input"}),
             "normal_min": forms.NumberInput(attrs={"class": "form-input"}),
             "normal_max": forms.NumberInput(attrs={"class": "form-input"}),
+            "is_inverse": forms.CheckboxInput(attrs={"class": "form-checkbox"}),
             "order": forms.NumberInput(attrs={"class": "form-input"}),
         }

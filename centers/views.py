@@ -68,17 +68,24 @@ def center_edit(request, pk):
         form.save()
         messages.success(request, "تم تحديث المركز")
         return redirect("centers:list")
-    return render(request, "centers/center_form.html", {"form": form, "title": "تعديل مركز"})
+    return render(request, "centers/center_form.html", {
+        "form": form, "title": "تعديل مركز",
+        "has_historical_records": center.has_historical_records(),
+    })
 
 
 @require_perm("centers", "delete")
 def center_delete(request, pk):
     center = get_object_or_404(Center, pk=pk)
+    blocked = center.has_historical_records()
     if request.method == "POST":
+        if blocked:
+            messages.error(request, "لا يمكن حذف المركز لوجود سجلات تقييم تاريخية مرتبطة به. عطّل المركز (غير نشط) بدلاً من ذلك.")
+            return redirect("centers:list")
         center.delete()
         messages.success(request, "تم حذف المركز")
         return redirect("centers:list")
-    return render(request, "centers/center_confirm_delete.html", {"center": center})
+    return render(request, "centers/center_confirm_delete.html", {"center": center, "blocked": blocked})
 
 
 @require_perm("activities", "view")
@@ -130,11 +137,15 @@ def activity_edit(request, pk):
 def activity_delete(request, pk):
     activity = get_object_or_404(Activity, pk=pk)
     center_pk = activity.center.pk
+    blocked = activity.has_historical_records()
     if request.method == "POST":
+        if blocked:
+            messages.error(request, "لا يمكن حذف النشاط لوجود سجلات تقييم تاريخية مرتبطة به. عطّله (غير نشط) بدلاً من ذلك.")
+            return redirect("centers:activity_list", center_pk=center_pk)
         activity.delete()
         messages.success(request, "تم حذف النشاط")
         return redirect("centers:activity_list", center_pk=center_pk)
-    return render(request, "centers/activity_confirm_delete.html", {"activity": activity})
+    return render(request, "centers/activity_confirm_delete.html", {"activity": activity, "blocked": blocked})
 
 
 @require_perm("clinics", "view")
@@ -186,8 +197,12 @@ def clinic_edit(request, pk):
 def clinic_delete(request, pk):
     clinic = get_object_or_404(Clinic, pk=pk)
     center_pk = clinic.center.pk
+    blocked = clinic.has_historical_records()
     if request.method == "POST":
+        if blocked:
+            messages.error(request, "لا يمكن حذف العيادة لوجود سجلات تقييم تاريخية مرتبطة بها. عطّلها (غير نشطة) بدلاً من ذلك.")
+            return redirect("centers:clinic_list", center_pk=center_pk)
         clinic.delete()
         messages.success(request, "تم حذف العيادة")
         return redirect("centers:clinic_list", center_pk=center_pk)
-    return render(request, "centers/clinic_confirm_delete.html", {"clinic": clinic})
+    return render(request, "centers/clinic_confirm_delete.html", {"clinic": clinic, "blocked": blocked})

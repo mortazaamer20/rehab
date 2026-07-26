@@ -1,16 +1,20 @@
 import csv
-import io
+from collections import defaultdict
 from datetime import date, timedelta
-from decimal import Decimal
 
 from django.shortcuts import render, get_object_or_404
+from django.contrib import messages
 from django.http import HttpResponse
-from django.db.models import Avg, Count, Q, Min, Max, F, Subquery, OuterRef, CharField
+from django.db.models import Avg, Count, Q, Subquery, OuterRef, CharField
 
 from accounts.views import require_perm
 from beneficiaries.models import Beneficiary
-from assessments.models import DailyAssessment, RehabilitationIndex, ActivityRecord, ClinicRecord
-from centers.models import Center, Activity, Clinic
+from assessments.models import (
+    DailyAssessment, RehabilitationIndex, ActivityRecord, ClinicRecord,
+    activity_record_percentage, activity_record_percentages,
+    clinic_record_percentage, clinic_record_percentages,
+)
+from centers.models import Center
 
 try:
     from openpyxl import Workbook
@@ -18,6 +22,142 @@ try:
     HAS_OPENPYXL = True
 except ImportError:
     HAS_OPENPYXL = False
+
+
+def _date_range_filter(field_name, date_from, date_to):
+    """Build a **kwargs dict for .filter() from optional date_from/date_to strings."""
+    filters = {}
+    if date_from:
+        filters[f"{field_name}__gte"] = date_from
+    if date_to:
+        filters[f"{field_name}__lte"] = date_to
+    return filters
+
+
+def _validated_date_params(request):
+    """Read date_from/date_to GET params, validating their format. An empty string
+    means "no filter" (valid). A non-empty, malformed value (e.g. "not-a-date") would
+    otherwise reach the ORM unvalidated and raise an unhandled ValidationError/500 the
+    moment the queryset is evaluated — so invalid values are dropped here and a
+    message is queued instead. Returns (date_from, date_to) as strings, safe to pass
+    straight into .filter() or _date_range_filter()."""
+    date_from = request.GET.get("date_from", "")
+    date_to = request.GET.get("date_to", "")
+    valid = True
+    if date_from:
+        try:
+            date.fromisoformat(date_from)
+        except ValueError:
+            date_from = ""
+            valid = False
+    if date_to:
+        try:
+            date.fromisoformat(date_to)
+        except ValueError:
+            date_to = ""
+            valid = False
+    if not valid:
+        messages.error(request, "صيغة التاريخ المُدخلة غير صحيحة — تم تجاهل الفلترة بالتاريخ.")
+    return date_from, date_to
+
+
+def _grouped_stats(records, group_key, percentage, beneficiary_key, name_field):
+    """Group records by group_key(rec), computing a percentage-based average score
+    (via percentage(rec), which returns None to exclude a record from the average
+    without excluding it from the session/beneficiary counts — e.g. excused
+    absences still count as a session but don't count toward the score)."""
+    groups = defaultdict(lambda: {"percentages": [], "beneficiaries": set(), "count": 0})
+    for rec in records:
+        g = groups[group_key(rec)]
+        g["count"] += 1
+        g["beneficiaries"].add(beneficiary_key(rec))
+        pct = percentage(rec)
+        if pct is not None:
+            g["percentages"].append(pct)
+    stats = [
+        {
+            name_field: name,
+            "avg_score": round(sum(g["percentages"]) / len(g["percentages"]), 1) if g["percentages"] else 0,
+            "count": g["count"],
+            "unique_beneficiaries": len(g["beneficiaries"]),
+        }
+        for name, g in groups.items()
+    ]
+    stats.sort(key=lambda s: s[name_field])
+    return stats
+
+
+def _beneficiary_pooled_performance(activity_records, clinic_records, limit=20):
+    """Per-beneficiary average, pooling activity + clinic percentages together —
+    matches how RehabilitationIndex.calculate() pools activity+clinic samples
+    within an axis, instead of an activity-only figure."""
+    groups = defaultdict(lambda: {"percentages": [], "sessions": 0, "name": "", "ref_number": ""})
+    for rec in activity_records:
+        b = rec.assessment.beneficiary
+        g = groups[b.pk]
+        g["sessions"] += 1
+        g["name"] = b.full_name
+        g["ref_number"] = b.ref_number
+        pct = activity_record_percentage(rec)
+        if pct is not None:
+            g["percentages"].append(pct)
+    for rec in clinic_records:
+        b = rec.assessment.beneficiary
+        g = groups[b.pk]
+        g["sessions"] += 1
+        g["name"] = b.full_name
+        g["ref_number"] = b.ref_number
+        g["percentages"].append(clinic_record_percentage(rec))
+    performance = [
+        {
+            "assessment__beneficiary__full_name": g["name"],
+            "assessment__beneficiary__ref_number": g["ref_number"],
+            "avg_score": round(sum(g["percentages"]) / len(g["percentages"]), 1) if g["percentages"] else 0,
+            "total_sessions": g["sessions"],
+        }
+        for g in groups.values()
+    ]
+    performance.sort(key=lambda p: -p["avg_score"])
+    return performance[:limit]
+
+
+def _activity_center_stats(activity_records):
+    """Per-activity (grouped with its center's name) percentage average, skipping
+    excused absences — used by individual_report's activity breakdown table."""
+    groups = defaultdict(lambda: {"percentages": [], "count": 0, "center_name": ""})
+    for rec in activity_records:
+        g = groups[rec.activity_id]
+        g["count"] += 1
+        g["center_name"] = rec.activity.center.name
+        g["activity_name"] = rec.activity.name
+        pct = activity_record_percentage(rec)
+        if pct is not None:
+            g["percentages"].append(pct)
+    stats = [
+        {
+            "activity__name": g["activity_name"],
+            "activity__center__name": g["center_name"],
+            "avg_score": round(sum(g["percentages"]) / len(g["percentages"]), 1) if g["percentages"] else 0,
+            "count": g["count"],
+        }
+        for g in groups.values()
+    ]
+    stats.sort(key=lambda s: -s["avg_score"])
+    return stats
+
+
+def _daily_trend_stats(activity_records):
+    """Per-day percentage average across activity records, skipping excused
+    absences — same rule as RehabilitationIndex.calculate()."""
+    groups = defaultdict(list)
+    for rec in activity_records:
+        pct = activity_record_percentage(rec)
+        if pct is not None:
+            groups[rec.assessment.date].append(pct)
+    return [
+        {"assessment__date": d, "avg_score": round(sum(pcts) / len(pcts), 1), "count": len(pcts)}
+        for d, pcts in sorted(groups.items())
+    ]
 
 
 @require_perm("reports", "view")
@@ -33,8 +173,7 @@ def reports_home(request):
 @require_perm("reports", "view")
 def individual_report(request):
     beneficiary_id = request.GET.get("beneficiary")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from, date_to = _validated_date_params(request)
     export_format = request.GET.get("export", "")
 
     if not beneficiary_id:
@@ -64,12 +203,10 @@ def individual_report(request):
     if date_to:
         activity_records = activity_records.filter(assessment__date__lte=date_to)
 
-    activity_stats = activity_records.values(
-        "activity__name", "activity__center__name"
-    ).annotate(
-        avg_score=Avg("score"),
-        count=Count("id"),
-    ).order_by("-avg_score")
+    # Percentage-based (score/max_score, capped at 100) and excused-absence-aware —
+    # matches RehabilitationIndex.calculate()'s math, instead of averaging raw
+    # `score` values that can come from differently-scaled fields.
+    activity_stats = _activity_center_stats(activity_records)
 
     if export_format == "excel" and HAS_OPENPYXL:
         return _export_individual_excel(b, indices, stats, activity_stats, date_from, date_to)
@@ -86,8 +223,7 @@ def individual_report(request):
 @require_perm("reports", "view")
 def center_report(request):
     center_id = request.GET.get("center")
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from, date_to = _validated_date_params(request)
     export_format = request.GET.get("export", "")
 
     if not center_id:
@@ -97,39 +233,38 @@ def center_report(request):
 
     center = get_object_or_404(Center, pk=center_id)
 
-    activity_records = ActivityRecord.objects.filter(
+    activity_records = list(ActivityRecord.objects.filter(
         activity__center=center
-    ).select_related("activity", "assessment__beneficiary")
-    clinic_records = ClinicRecord.objects.filter(
+    ).select_related("activity", "assessment__beneficiary").filter(
+        **_date_range_filter("assessment__date", date_from, date_to)
+    ))
+    clinic_records = list(ClinicRecord.objects.filter(
         clinic__center=center
-    ).select_related("clinic", "assessment__beneficiary")
+    ).select_related("clinic", "assessment__beneficiary").filter(
+        **_date_range_filter("assessment__date", date_from, date_to)
+    ))
 
-    if date_from:
-        activity_records = activity_records.filter(assessment__date__gte=date_from)
-        clinic_records = clinic_records.filter(assessment__date__gte=date_from)
-    if date_to:
-        activity_records = activity_records.filter(assessment__date__lte=date_to)
-        clinic_records = clinic_records.filter(assessment__date__lte=date_to)
+    # Percentage-based (score/max_score, capped at 100) and excused-absence-aware —
+    # matches RehabilitationIndex.calculate()'s math, instead of averaging raw
+    # `score` values that can come from wildly different scales (e.g. a 1-5 rating
+    # vs. a 1-100 clinic field) and treating an excused absence as a real 0.
+    activity_stats = _grouped_stats(
+        activity_records,
+        group_key=lambda r: r.activity.name,
+        percentage=activity_record_percentage,
+        beneficiary_key=lambda r: r.assessment.beneficiary_id,
+        name_field="activity__name",
+    )
+    clinic_stats = _grouped_stats(
+        clinic_records,
+        group_key=lambda r: r.clinic.name,
+        percentage=clinic_record_percentage,
+        beneficiary_key=lambda r: r.assessment.beneficiary_id,
+        name_field="clinic__name",
+    )
 
-    activity_stats = activity_records.values("activity__name").annotate(
-        avg_score=Avg("score"), count=Count("id"),
-        unique_beneficiaries=Count("assessment__beneficiary", distinct=True),
-    ).order_by("activity__name")
-
-    clinic_stats = clinic_records.values("clinic__name").annotate(
-        avg_score=Avg("score"), count=Count("id"),
-        unique_beneficiaries=Count("assessment__beneficiary", distinct=True),
-    ).order_by("clinic__name")
-
-    beneficiary_performance = activity_records.values(
-        "assessment__beneficiary__full_name", "assessment__beneficiary__ref_number"
-    ).annotate(
-        avg_score=Avg("score"), total_sessions=Count("id"),
-    ).order_by("-avg_score")[:20]
-
-    daily_trend = activity_records.values("assessment__date").annotate(
-        avg_score=Avg("score"), count=Count("id"),
-    ).order_by("assessment__date")
+    beneficiary_performance = _beneficiary_pooled_performance(activity_records, clinic_records)
+    daily_trend = _daily_trend_stats(activity_records)
 
     if export_format == "excel" and HAS_OPENPYXL:
         return _export_center_excel(center, activity_stats, clinic_stats, beneficiary_performance, daily_trend, date_from, date_to)
@@ -138,15 +273,14 @@ def center_report(request):
 
     return render(request, "reports/center_report.html", {
         "center": center, "activity_stats": activity_stats, "clinic_stats": clinic_stats,
-        "beneficiary_performance": beneficiary_performance, "daily_trend": list(daily_trend),
+        "beneficiary_performance": beneficiary_performance, "daily_trend": daily_trend,
         "date_from": date_from, "date_to": date_to,
     })
 
 
 @require_perm("reports", "view")
 def group_report(request):
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from, date_to = _validated_date_params(request)
     status_filter = request.GET.get("status", "active")
     export_format = request.GET.get("export", "")
 
@@ -206,8 +340,7 @@ def group_report(request):
 
 @require_perm("reports", "view")
 def period_report(request):
-    date_from = request.GET.get("date_from", "")
-    date_to = request.GET.get("date_to", "")
+    date_from, date_to = _validated_date_params(request)
     export_format = request.GET.get("export", "")
 
     if not date_from or not date_to:
@@ -229,20 +362,25 @@ def period_report(request):
         regressing=Count("id", filter=Q(status="regressing")),
     ).order_by("assessment__date")
 
+    # Percentage-based and pooled (activity + clinic together), matching how
+    # RehabilitationIndex.calculate() combines samples within an axis — instead of
+    # averaging raw `score` and arbitrarily picking activities-only or clinics-only
+    # when a center has both.
     center_performance = []
     for center in Center.objects.filter(is_active=True):
-        a_avg = ActivityRecord.objects.filter(
+        a_records = ActivityRecord.objects.filter(
             activity__center=center,
-            assessment__date__gte=date_from, assessment__date__lte=date_to
-        ).aggregate(avg=Avg("score"))["avg"]
-        c_avg = ClinicRecord.objects.filter(
+            **_date_range_filter("assessment__date", date_from, date_to),
+        )
+        c_records = ClinicRecord.objects.filter(
             clinic__center=center,
-            assessment__date__gte=date_from, assessment__date__lte=date_to
-        ).aggregate(avg=Avg("score"))["avg"]
-        avg_score = a_avg if a_avg is not None else (c_avg if c_avg is not None else 0)
+            **_date_range_filter("assessment__date", date_from, date_to),
+        )
+        samples = activity_record_percentages(a_records) + clinic_record_percentages(c_records)
+        avg_score = round(sum(samples) / len(samples), 1) if samples else 0
         center_performance.append({
             "name": center.name, "axis": center.get_axis_display(),
-            "avg_score": round(avg_score, 1) if avg_score else 0,
+            "avg_score": avg_score,
         })
 
     overall = qs.aggregate(
@@ -388,6 +526,14 @@ def _export_center_excel(center, activity_stats, clinic_stats, beneficiary_perfo
             round(p["avg_score"] or 0, 1), p["total_sessions"],
         ])
 
+    if daily_trend:
+        ws4 = wb.create_sheet("الأداء اليومي")
+        ws4.sheet_view.rightToLeft = True
+        ws4.append(["التاريخ", "متوسط الدرجة", "عدد الجلسات"])
+        _style_header(ws4)
+        for d in daily_trend:
+            ws4.append([str(d["assessment__date"]), round(d["avg_score"] or 0, 1), d["count"]])
+
     return _make_excel_response(wb, f"تقرير_{center.slug}_{date.today()}.xlsx")
 
 
@@ -495,6 +641,7 @@ def beneficiary_data_delete(request, pk):
         if b.photo:
             b.photo.delete(save=False)
         b.save()
+        b.admission_episodes.update(admission_reason="", discharge_reason="")
         from django.contrib import messages
         messages.success(request, "تم حذف بيانات المستفيد الشخصية بنجاح (حق الحذف)")
         return render(request, "reports/data_deleted.html", {"name": b.full_name})

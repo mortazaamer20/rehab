@@ -7,6 +7,13 @@
         <i class="bi bi-exclamation-triangle" style="font-size:3rem;color:var(--danger);"></i>
         <h2 style="margin:16px 0 8px;">هل تريد حذف المركز؟</h2>
         <p style="color:var(--gray-500);margin-bottom:24px;">{{ center.name }}</p>
+        {% if blocked %}
+        <div class="alert alert-error">لا يمكن حذف المركز — توجد سجلات تقييم تاريخية مرتبطة به. استخدم خيار "تعطيل" (غير نشط) بدلاً من الحذف للحفاظ على سلامة السجلات القديمة.</div>
+        <div class="form-actions" style="justify-content:center;">
+            <a href="{% url 'centers:center_edit' center.pk %}" class="btn btn-primary"><i class="bi bi-toggle-off"></i> تعطيل بدلاً من ذلك</a>
+            <a href="{% url 'centers:list' %}" class="btn btn-outline">إلغاء</a>
+        </div>
+        {% else %}
         <div class="alert alert-warning">سيتم حذف جميع الأنشطة والعيادات والسجلات المرتبطة.</div>
         <form method="post">{% csrf_token %}
             <div class="form-actions" style="justify-content:center;">
@@ -14,6 +21,7 @@
                 <a href="{% url 'centers:list' %}" class="btn btn-outline">إلغاء</a>
             </div>
         </form>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

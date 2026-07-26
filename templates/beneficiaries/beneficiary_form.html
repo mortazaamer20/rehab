@@ -9,7 +9,7 @@
             {% csrf_token %}
             <div class="form-grid">
                 {% for field in form %}
-                {% if field.name != "notes" and field.name != "admission_reason" and field.name != "address" and field.name != "medical_history" %}
+                {% if field.name != "notes" and field.name != "admission_reason" and field.name != "address" and field.name != "medical_history" and field.name != "is_extended" and field.name != "extension_until" %}
                 <div class="form-group">
                     <label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.required %} <span style="color:var(--danger);">*</span>{% endif %}</label>
                     {{ field }}
@@ -17,6 +17,18 @@
                 </div>
                 {% endif %}
                 {% endfor %}
+                <div class="form-group" style="align-self:end;">
+                    <label for="{{ form.is_extended.id_for_label }}" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                        {{ form.is_extended }}
+                        {{ form.is_extended.label }}
+                    </label>
+                    {{ form.is_extended.errors }}
+                </div>
+                <div class="form-group" id="extension-until-group">
+                    <label for="{{ form.extension_until.id_for_label }}">{{ form.extension_until.label }} <span style="color:var(--danger);">*</span></label>
+                    {{ form.extension_until }}
+                    {{ form.extension_until.errors }}
+                </div>
             </div>
             {% for field in form %}
             {% if field.name == "address" or field.name == "admission_reason" or field.name == "medical_history" or field.name == "notes" %}
@@ -34,4 +46,16 @@
         </form>
     </div>
 </div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function() {
+    var checkbox = document.getElementById('{{ form.is_extended.id_for_label }}');
+    var group = document.getElementById('extension-until-group');
+    if (!checkbox || !group) return;
+    function toggle() { group.style.display = checkbox.checked ? '' : 'none'; }
+    checkbox.addEventListener('change', toggle);
+    toggle();
+})();
+</script>
 {% endblock %}

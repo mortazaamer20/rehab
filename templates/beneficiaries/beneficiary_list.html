@@ -19,6 +19,16 @@
                 <option value="discharged" {% if status == "discharged" %}selected{% endif %}>خرج</option>
                 <option value="suspended" {% if status == "suspended" %}selected{% endif %}>معلّق</option>
             </select>
+            <select name="admission_type" class="form-select" style="max-width:160px;">
+                <option value="">كل أنواع الدخول</option>
+                <option value="inpatient" {% if admission_type == "inpatient" %}selected{% endif %}>رقود</option>
+                <option value="outpatient" {% if admission_type == "outpatient" %}selected{% endif %}>خارجي</option>
+            </select>
+            <select name="beneficiary_type" class="form-select" style="max-width:160px;">
+                <option value="">كل الفئات</option>
+                <option value="civilian" {% if beneficiary_type == "civilian" %}selected{% endif %}>مدني</option>
+                <option value="military" {% if beneficiary_type == "military" %}selected{% endif %}>عسكري</option>
+            </select>
         </form>
     </div>
     <div id="beneficiary-table">
